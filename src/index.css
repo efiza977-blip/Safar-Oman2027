@@ -1,0 +1,109 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Cormorant Garamond", "IBM Plex Sans Arabic", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+
+  --color-sandstone-50: #FBF9F5;
+  --color-sandstone-100: #F6F2EA;
+  --color-sandstone-200: #EBE3D5;
+  --color-sandstone-300: #D8CBB6;
+  --color-teal-deep: #0E4D52;
+  --color-teal-dark: #093539;
+  --color-teal-muted: #1B6B70;
+  --color-copper: #B56E37;
+  --color-copper-light: #D29052;
+  --color-ink: #1D1B18;
+  --color-ink-muted: #5C554C;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  html[dir="rtl"] {
+    font-family: "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif;
+  }
+
+  .font-display-serif {
+    font-family: var(--font-display);
+  }
+
+  html[dir="rtl"] .font-display-serif {
+    font-family: "IBM Plex Sans Arabic", "Cormorant Garamond", serif;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.safar-leaflet-map.leaflet-container {
+  font-family: var(--font-sans);
+  background: #EAE4D7;
+}
+
+.dark .safar-leaflet-map.leaflet-container {
+  background: #101719;
+}
+
+.safar-leaflet-map .leaflet-popup-content-wrapper,
+.safar-leaflet-map .leaflet-popup-tip {
+  background: #FBF9F5;
+  color: #1D1B18;
+  border: 1px solid rgba(29, 27, 24, 0.12);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.16);
+}
+
+.dark .safar-leaflet-map .leaflet-popup-content-wrapper,
+.dark .safar-leaflet-map .leaflet-popup-tip {
+  background: #151C1E;
+  color: #F4EFE6;
+  border: 1px solid rgba(244, 239, 230, 0.14);
+}
+
+.safar-leaflet-map .leaflet-control-zoom a {
+  background: #FBF9F5;
+  color: #1D1B18;
+  border-color: rgba(29, 27, 24, 0.15);
+}
+
+.dark .safar-leaflet-map .leaflet-control-zoom a {
+  background: #151C1E;
+  color: #F4EFE6;
+  border-color: rgba(244, 239, 230, 0.15);
+}
+
+/* Mobile landscape & short-height devices: reclaim vertical reading space while keeping controls accessible */
+@media (max-height: 520px) and (max-width: 1023px) {
+  .safar-top-header {
+    position: relative;
+  }
+
+  .safar-sticky-subbar {
+    position: relative;
+    top: auto;
+  }
+
+  .safar-mobile-bottom-nav {
+    height: 3.125rem;
+  }
+
+  .safar-leaflet-map {
+    height: 220px !important;
+  }
+}
+
+

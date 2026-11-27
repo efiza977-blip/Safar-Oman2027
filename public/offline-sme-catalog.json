@@ -1,0 +1,632 @@
+{
+  "smeProducts": [
+    {
+      "id": "sme-jebel-rosewater",
+      "nameEn": "Clay-Pot Distilled Damask Rosewater",
+      "nameAr": "ماء الورد الدمشقي المقطّر في الفخار",
+      "artisanEn": "Al-Riyami Traditional Distillery",
+      "artisanAr": "مقطرة الريامي التقليدية",
+      "villageEn": "Al Ayn, Jebel Akhdar",
+      "villageAr": "قرية العين، الجبل الأخضر",
+      "category": "botanicals",
+      "categoryLabelEn": "Botanicals & Scent",
+      "categoryLabelAr": "النباتات والعطور",
+      "priceOmr": 4.5,
+      "unitEn": "250 ml Clay-Pot Batch",
+      "unitAr": "٢٥٠ مل تقطير فخاري تقليدي",
+      "imageUrl": "/src/assets/images/sme_jebel_rosewater_1795737743642.jpg",
+      "shortDescEn": "Single-origin mountain rosewater distilled over dry acacia embers in earthen al-deejan kilns.",
+      "shortDescAr": "ماء ورد جبلي أصيل يُقطر ببطء في قدور الفخار على جمر السمر في قرية العين.",
+      "storyEn": "Every April at 2,000 meters in Al Ayn, the Al-Riyami family hand-picks Damask rose petals at first light while their essential oils are richest. Petals are sealed inside mud-brick al-deejan clay kilns and slow-distilled over desert wood smoke for Oman’s signature velvet aroma.",
+      "storyAr": "في كل ربيع على ارتفاع ٢٠٠٠ متر بقرية العين، تقطف عائلة الريامي بتلات الورد الدمشقي عند الفجر قبل تبخر زيوتها العطرية. تُقطّر البتلات داخل أفران الديجان الطينية على حطب السمر لتمنح عبق الورد العُماني المدخن الأصيل.",
+      "harvestMethodEn": "Dawn hand-pick · Mud-clay al-deejan kiln",
+      "harvestMethodAr": "قطف فجري يدوي · أفران الديجان الطينية",
+      "pickupDeliveryOptionsEn": [
+        "Jebel Akhdar Village Pickup (Al Ayn)",
+        "Hotel Drop-off in Muscat"
+      ],
+      "pickupDeliveryOptionsAr": [
+        "استلام مباشر من قرية العين (الجبل الأخضر)",
+        "توصيل إلى فندقك في مسقط"
+      ],
+      "riyadaVerified": true,
+      "featuredPartner": true,
+      "whatsappPhone": "96891234001",
+      "inStock": true
+    },
+    {
+      "id": "sme-al-riyami-rosebuds",
+      "nameEn": "Dried Mountain Rosebuds",
+      "nameAr": "براعم الورد الجبلي المجففة",
+      "artisanEn": "Al-Riyami Traditional Distillery",
+      "artisanAr": "مقطرة الريامي التقليدية",
+      "villageEn": "Al Ayn, Jebel Akhdar",
+      "villageAr": "قرية العين، الجبل الأخضر",
+      "category": "botanicals",
+      "categoryLabelEn": "Botanicals & Scent",
+      "categoryLabelAr": "النباتات والعطور",
+      "priceOmr": 3,
+      "unitEn": "150 g Sun-Dried Weaver Pouch",
+      "unitAr": "١٥٠ جم عبوة تجفيف جبلي",
+      "imageUrl": "/src/assets/images/sme_dried_rosebuds_1795751244585.jpg",
+      "shortDescEn": "Shade-cured whole Damask buds for Omani kahwa infusions, herbal tea, and linen sachets.",
+      "shortDescAr": "براعم ورد جبلية مجففة في الظل مثالية للقهوة العُمانية والشاي العشبي والتعطير.",
+      "storyEn": "Selected from unopened terrace buds along Al Ayn’s ancient stone walls, these roses are air-dried on woven palm mats away from direct midday sun. Steeped in black tea or ground into kahwa spice blends, they preserve crisp high-altitude floral notes year-round.",
+      "storyAr": "تُنتقى هذه البراعم قبل تفتحها على مدرجات قرية العين وتُجفف طبيعياً على حصائر سعف النخيل بعيداً عن شمس الظهيرة. تُضفي نكهة زهرية فاخرة عند إضافتها للشاي العُماني أو خلطات القهوة والبهارات.",
+      "harvestMethodEn": "Shade palm-mat drying · Zero additives",
+      "harvestMethodAr": "تجفيف بالظل على سعف النخيل · طبيعي ١٠٠٪",
+      "pickupDeliveryOptionsEn": [
+        "Jebel Akhdar Village Pickup (Al Ayn)",
+        "Hotel Drop-off in Muscat"
+      ],
+      "pickupDeliveryOptionsAr": [
+        "استلام مباشر من قرية العين (الجبل الأخضر)",
+        "توصيل إلى فندقك في مسقط"
+      ],
+      "riyadaVerified": true,
+      "whatsappPhone": "96891234001",
+      "inStock": true
+    },
+    {
+      "id": "sme-sidr-honey",
+      "nameEn": "Raw Mountain Samar Honey",
+      "nameAr": "عسل السمر الجبلي الخام",
+      "artisanEn": "Wadi Bani Habib Orchard Collective",
+      "artisanAr": "تعاونية بساتين وادي بني حبيب",
+      "villageEn": "Wadi Bani Habib, Jebel Akhdar",
+      "villageAr": "وادي بني حبيب، الجبل الأخضر",
+      "category": "culinary",
+      "categoryLabelEn": "Culinary & Honey",
+      "categoryLabelAr": "المأكولات والعسل",
+      "priceOmr": 12,
+      "unitEn": "350 g Raw Unfiltered Mountain Jar",
+      "unitAr": "٣٥٠ جم برطمان عسل خام غير مصفى",
+      "imageUrl": "/src/assets/images/sme_sidr_honey_1795737745031.jpg",
+      "shortDescEn": "Dark, mineral-rich Samar acacia blossom honey harvested from cliffside mountain hives.",
+      "shortDescAr": "عسل سمر جبلي داكن غني بالمعادن يُجنى من خلايا الجبال المرتفعة دون تسخين.",
+      "storyEn": "Bees forage wild Samar acacia trees across Wadi Bani Habib’s terraced canyons, producing a deep mahogany honey famous across Oman for natural vitality. Each jar is cold-extracted by cooperative elders and bottled unfiltered without heat or syrup.",
+      "storyAr": "يتغذى النحل على أزهار السمر البري في شعاب وادي بني حبيب لينتج عسلاً داكناً غنياً يشتهر بفوائده التقليدية في عُمان. يُستخلص العسل على البارد بأيدي أهالي التعاونية ويُعبأ خالصاً دون أي تسخين أو إضافات.",
+      "harvestMethodEn": "Mountain cliff apiaries · Cold-extracted",
+      "harvestMethodAr": "مناحل جبلية · استخلاص بارد غير مبستر",
+      "pickupDeliveryOptionsEn": [
+        "Jebel Akhdar Village Pickup (Wadi Bani Habib)",
+        "Hotel Drop-off in Muscat"
+      ],
+      "pickupDeliveryOptionsAr": [
+        "استلام من بستان وادي بني حبيب (الجبل الأخضر)",
+        "توصيل إلى فندقك في مسقط"
+      ],
+      "riyadaVerified": true,
+      "featuredPartner": true,
+      "whatsappPhone": "96891234004",
+      "inStock": true
+    },
+    {
+      "id": "sme-pomegranate-box",
+      "nameEn": "Fresh Seasonal Pomegranate Box",
+      "nameAr": "صندوق رمان الجبل الأخضر الطازج",
+      "artisanEn": "Wadi Bani Habib Orchard Collective",
+      "artisanAr": "تعاونية بساتين وادي بني حبيب",
+      "villageEn": "Wadi Bani Habib, Jebel Akhdar",
+      "villageAr": "وادي بني حبيب، الجبل الأخضر",
+      "category": "culinary",
+      "categoryLabelEn": "Culinary & Honey",
+      "categoryLabelAr": "المأكولات والعسل",
+      "priceOmr": 5.5,
+      "unitEn": "2 kg Hand-Picked Terrace Crate",
+      "unitAr": "٢ كجم صندوق حصاد مزارع المدرجات",
+      "imageUrl": "/src/assets/images/sme_jebel_pomegranate_1795751245160.jpg",
+      "shortDescEn": "Ruby-seeded Jebel Akhdar pomegranates irrigated by centuries-old stone falaj channels.",
+      "shortDescAr": "رمان الجبل الأخضر الياقوتي المروي بمياه الأفلاج الجبلية العذبة.",
+      "storyEn": "Fed by cool mountain springs flowing through Wadi Bani Habib’s centuries-old aflaj irrigation channels, Jebel Akhdar pomegranates are prized for jewel-red arils and balanced sweetness. Farmers pack each crate the same morning of your pickup or Muscat hotel delivery.",
+      "storyAr": "يُروى رمان الجبل الأخضر بمياه العيون الباردة المتدفقة عبر الأفلاج التراثية في وادي بني حبيب ليمنح حبوباً ياقوتية حلوة ومقرمشة. يقطف المزارعون الصندوق صباح يوم الاستلام أو التوصيل مباشرة.",
+      "harvestMethodEn": "Falaj-irrigated terraces · Same-day harvest",
+      "harvestMethodAr": "ري بالأفلاج الجبلية · قطف يوم الطلب",
+      "pickupDeliveryOptionsEn": [
+        "Jebel Akhdar Village Pickup (Wadi Bani Habib)",
+        "Hotel Drop-off in Muscat"
+      ],
+      "pickupDeliveryOptionsAr": [
+        "استلام من بستان وادي بني حبيب (الجبل الأخضر)",
+        "توصيل إلى فندقك في مسقط"
+      ],
+      "riyadaVerified": true,
+      "whatsappPhone": "96891234004",
+      "inStock": true
+    },
+    {
+      "id": "sme-bahla-pottery",
+      "nameEn": "Hand-thrown Bahla Clay Water Jug (Jahlah)",
+      "nameAr": "جحلة بهلاء الفخارية المصنوعة يدوياً",
+      "artisanEn": "Al-Busaidi Heritage Pottery",
+      "artisanAr": "فخار البوسعيدي التراثي",
+      "villageEn": "Bahla, Al Dakhiliyah",
+      "villageAr": "بهلاء، الداخلية",
+      "category": "pottery",
+      "categoryLabelEn": "Pottery & Craft",
+      "categoryLabelAr": "الفخار والحرف",
+      "priceOmr": 7,
+      "unitEn": "1.8 L Natural Cooling Clay Vessel",
+      "unitAr": "١.٨ لتر إناء تبريد طبيعي للمياه",
+      "imageUrl": "/src/assets/images/sme_bahla_pottery_1795737744508.jpg",
+      "shortDescEn": "Porous Bahla earthenware water pitcher designed to chill drinking water naturally without power.",
+      "shortDescAr": "جحلة فخارية تقليدية مسامية من طين بهلاء لتبريد مياه الشرب طبيعياً طوال اليوم.",
+      "storyEn": "For generations, Al-Busaidi master potters near Bahla Fort have dug mineral-rich valley clay and shaped each jahlah by hand on a foot-powered wheel. Tiny natural pores allow gentle evaporation that keeps drinking water refreshingly cool even in Omani summer heat.",
+      "storyAr": "تتوارث عائلة البوسعيدي في بهلاء صناعة الجحلة باستخدام طين الوادي الغني بالمعادن وتشكيلها يدوياً على الدولاب التقليدي. تسمح مسام الفخار الطبيعية بتبخر خفيف يبرّد ماء الشرب بشكل طبيعي حتى في حرارة الصيف.",
+      "harvestMethodEn": "Foot-wheel thrown · Wood-fired Bahla kiln",
+      "harvestMethodAr": "تشكيل يدوي على الدولاب · حرق في أفران بهلاء",
+      "pickupDeliveryOptionsEn": [
+        "Bahla Workshop Pickup",
+        "Hotel Drop-off in Muscat"
+      ],
+      "pickupDeliveryOptionsAr": [
+        "استلام من ورشة بهلاء مباشرة",
+        "توصيل إلى فندقك في مسقط"
+      ],
+      "riyadaVerified": true,
+      "featuredPartner": true,
+      "whatsappPhone": "96891234003",
+      "inStock": true
+    },
+    {
+      "id": "sme-bahla-majmar",
+      "nameEn": "Traditional Frankincense Burner (Majmar)",
+      "nameAr": "مجمر اللبان الفخاري التقليدي",
+      "artisanEn": "Al-Busaidi Heritage Pottery",
+      "artisanAr": "فخار البوسعيدي التراثي",
+      "villageEn": "Bahla, Al Dakhiliyah",
+      "villageAr": "بهلاء، الداخلية",
+      "category": "pottery",
+      "categoryLabelEn": "Pottery & Craft",
+      "categoryLabelAr": "الفخار والحرف",
+      "priceOmr": 4,
+      "unitEn": "Hand-Carved Clay Burner (18 cm)",
+      "unitAr": "مبخرة فخارية منقوشة يدوياً (١٨ سم)",
+      "imageUrl": "/src/assets/images/sme_bahla_majmar_1795751246223.jpg",
+      "shortDescEn": "Geometric-etched Bahla clay censer built to hold glowing embers for daily luban hospitality.",
+      "shortDescAr": "مجمر فخاري منقوش بزخارف هندسية عُمانية لإشعال اللبان العُماني والضيافة اليومية.",
+      "storyEn": "Carved with geometric palm-frond triangles before kiln firing, the Bahla majmar anchors every Omani home’s welcome ritual alongside dates and kahwa. Thick terracotta walls insulate table surfaces while holding steady heat for Hojari frankincense resin.",
+      "storyAr": "يُنقش المجمر بزخارف المثلثات وسعف النخيل قبل حرقه في فرن بهلاء، ويُعد رمزاً أساسياً للضيافة العُمانية الأصيلة. تحفظ جدرانه الفخارية السميكة حرارة الجمر لفترة طويلة عند تبخير اللبان الحوجري.",
+      "harvestMethodEn": "Hand-etched terracotta · Sun-dried & kiln fired",
+      "harvestMethodAr": "نقش يدوي على الطين · حرق تقليدي",
+      "pickupDeliveryOptionsEn": [
+        "Bahla Workshop Pickup",
+        "Hotel Drop-off in Muscat"
+      ],
+      "pickupDeliveryOptionsAr": [
+        "استلام من ورشة بهلاء مباشرة",
+        "توصيل إلى فندقك في مسقط"
+      ],
+      "riyadaVerified": true,
+      "whatsappPhone": "96891234003",
+      "inStock": true
+    },
+    {
+      "id": "sme-hojari-frankincense",
+      "nameEn": "Royal Hojari Green Frankincense Resin",
+      "nameAr": "لبان حوجري أخضر ملكي فاخر",
+      "artisanEn": "Dhofar Luban Harvesters",
+      "artisanAr": "حاصدو اللبان الظفاري",
+      "villageEn": "Salalah / Jebel Akhdar Partner",
+      "villageAr": "صلالة / شريك الجبل الأخضر",
+      "category": "botanicals",
+      "categoryLabelEn": "Botanicals & Scent",
+      "categoryLabelAr": "النباتات والعطور",
+      "priceOmr": 8.5,
+      "unitEn": "200 g Grade-A Green Tears Pouch",
+      "unitAr": "٢٠٠ جم فصوص حوجري أخضر درجة أولى",
+      "imageUrl": "/src/assets/images/sme_hojari_frankincense_1795737743715.jpg",
+      "shortDescEn": "Translucent emerald-white Boswellia sacra resin with bright citrus-pine aroma from Dhofar.",
+      "shortDescAr": "فصوص لبان حوجري أخضر شبه شفافة بنفحات الحمضيات والصنوبر من وديان ظفار.",
+      "storyEn": "Tapped once a year from wild Boswellia sacra trees nourished by southern Khareef mist, Royal Green Hojari is Oman’s rarest grade of pure resin. Through our Jebel Akhdar partner collective, travelers in northern Oman can collect fresh Salalah harvest batches directly.",
+      "storyAr": "يُجنى اللبان الحوجري الأخضر من أشجار اللبان البرية التي يرويها ضباب الخريف في ظفار، ويُعد أنقى وأغلى درجات اللبان العُماني. وبالتعاون مع شركاء الجبل الأخضر، يتوفر حصاد صلالة الطازج للاستلام في الشمال أو التوصيل لمسقط.",
+      "harvestMethodEn": "Wild bark tapping · 14-day cave cure",
+      "harvestMethodAr": "جرح يدوي للّحاء · تجفيف ١٤ يوماً",
+      "pickupDeliveryOptionsEn": [
+        "Jebel Akhdar Partner Booth Pickup",
+        "Hotel Drop-off in Muscat"
+      ],
+      "pickupDeliveryOptionsAr": [
+        "استلام من نقطة الشريك في الجبل الأخضر",
+        "توصيل إلى فندقك في مسقط"
+      ],
+      "riyadaVerified": true,
+      "whatsappPhone": "96891234002",
+      "inStock": true
+    },
+    {
+      "id": "sme-royal-halwa",
+      "nameEn": "Copper-Kettle Royal Saffron Halwa",
+      "nameAr": "حلوى عُمانية ملكية بالزعفران في المراجل",
+      "artisanEn": "Al-Amri Heritage Halwa House",
+      "artisanAr": "بيت العامري للحلوى التراثية",
+      "villageEn": "Nizwa Souq, Al Dakhiliyah",
+      "villageAr": "سوق نزوى، الداخلية",
+      "category": "culinary",
+      "categoryLabelEn": "Culinary & Honey",
+      "categoryLabelAr": "المأكولات والعسل",
+      "priceOmr": 6.5,
+      "unitEn": "500 g Travel Gift Tin",
+      "unitAr": "٥٠٠ جم علبة سفر محكمة الإغلاق",
+      "imageUrl": "/src/assets/images/sample_omani_halwa_1795737743855.jpg",
+      "shortDescEn": "Slow-stirred 3 hours in tinned copper cauldrons with Jebel Akhdar rosewater and saffron.",
+      "shortDescAr": "تُطهى ٣ ساعات على حطب السمر مع ماء الورد الجبلي والزعفران والهيل.",
+      "storyEn": "Third-generation halwa makers at Al-Amri stir brown Omani cane sugar, clarified mountain ghee, saffron, and Jebel Akhdar rosewater inside wide copper cauldrons (mirjal). Packed warm in flight-safe gift tins so you can bring authentic Nizwa hospitality home.",
+      "storyAr": "تُعد عائلة العامري في سوق نزوى الحلوى العُمانية بتحريك السكر البني والسمن البلدي والزعفران وماء الورد الجبلي ثلاث ساعات متواصلة في مراجل النحاس. تُعبأ في علب معدنية محكمة مناسبة للسفر والهدايا.",
+      "harvestMethodEn": "3-hour copper pot stir · Acacia wood fire",
+      "harvestMethodAr": "طهي ٣ ساعات في النحاس · حطب السمر",
+      "pickupDeliveryOptionsEn": [
+        "Nizwa Souq Kettle Pickup",
+        "Hotel Drop-off in Muscat"
+      ],
+      "pickupDeliveryOptionsAr": [
+        "استلام طازج من سوق نزوى",
+        "توصيل إلى فندقك في مسقط"
+      ],
+      "riyadaVerified": true,
+      "whatsappPhone": "96891234005",
+      "inStock": true
+    },
+    {
+      "id": "sme-al-hamra-rose-blend",
+      "nameEn": "Roasted Cardamom Kahwa & Rose Mist",
+      "nameAr": "مجموعة القهوة العُمانية بالهيل وماء الورد",
+      "artisanEn": "Al-Abriyeen Mountain Craft Co-op",
+      "artisanAr": "جمعية العبريين للحرف الجبلية",
+      "villageEn": "Misfat Al Abriyeen, Al Hamra",
+      "villageAr": "مسفاة العبريين، الحمراء",
+      "category": "culinary",
+      "categoryLabelEn": "Culinary & Honey",
+      "categoryLabelAr": "المأكولات والعسل",
+      "priceOmr": 8,
+      "unitEn": "200 g Spiced Kahwa + 100 ml Mist",
+      "unitAr": "٢٠٠ جم بن بالهيل + ١٠٠ مل رذاذ الورد",
+      "imageUrl": "/src/assets/images/sme_omani_kahwa_1795751246341.jpg",
+      "shortDescEn": "Light-roast Omani cardamom coffee paired with organic mountain rose hydrosol.",
+      "shortDescAr": "قهوة عُمانية محمصة بالهيل والقرنفل مع رذاذ ماء الورد الجبلي الطبيعي.",
+      "storyEn": "Crafted by a women-led cooperative in the stone mudbrick village of Misfat Al Abriyeen, this pairing blends golden cardamom-spiced kahwa with pure terrace rose hydrosol. Every purchase funds falaj canal maintenance and village hospitality apprenticeships.",
+      "storyAr": "تُنتجها جمعية نسائية في قرية مسفاة العبريين التراثية عبر تحميص القهوة العُمانية مع الهيل وتعبئة رذاذ الورد الطبيعي. يدعم كل طلب صيانة الأفلاج التاريخية وتدريب شباب القرية على الضيافة.",
+      "harvestMethodEn": "Small-batch stone roast · Women co-op",
+      "harvestMethodAr": "تحميص تقليدي · تعاونية نسائية ريفية",
+      "pickupDeliveryOptionsEn": [
+        "Misfat Al Abriyeen Village Pickup",
+        "Hotel Drop-off in Muscat"
+      ],
+      "pickupDeliveryOptionsAr": [
+        "استلام من قرية مسفاة العبريين (الحمراء)",
+        "توصيل إلى فندقك في مسقط"
+      ],
+      "riyadaVerified": true,
+      "whatsappPhone": "96891234006",
+      "inStock": true
+    }
+  ],
+  "heritageGeofences": [
+    {
+      "id": "grand-mosque",
+      "regionId": "muscat",
+      "nameEn": "Sultan Qaboos Grand Mosque",
+      "nameAr": "جامع السلطان قابوس الأكبر",
+      "governorateEn": "Muscat",
+      "governorateAr": "مسقط",
+      "lat": 23.5838,
+      "lng": 58.3889,
+      "radiusKm": 1.5,
+      "dressCodeEn": "Full-length loose trousers or skirt, long sleeves to wrists, and headscarf required for women.",
+      "dressCodeAr": "ملابس محتشمة فضفاضة تغطي الذراعين والساقين بالكامل مع غطاء للرأس للنساء.",
+      "etiquetteRulesEn": [
+        "Non-Muslim visitor hours are Saturday–Thursday, 08:00–11:00 AM.",
+        "Remove footwear before stepping onto prayer hall marble and carpets.",
+        "Keep voices hushed; avoid photographing individuals during prayer."
+      ],
+      "etiquetteRulesAr": [
+        "ساعات زيارة غير المسلمين من السبت إلى الخميس، ٨:٠٠ صباحاً – ١١:٠٠ صباحاً.",
+        "يُرجى خلع الأحذية قبل الدخول إلى قاعة الصلاة.",
+        "الحفاظ على الهدوء وتجنب تصوير المصلين."
+      ],
+      "visitingHoursEn": "Sat–Thu · 08:00 – 11:00 AM",
+      "visitingHoursAr": "السبت–الخميس · ٨:٠٠ – ١١:٠٠ صباحاً"
+    },
+    {
+      "id": "muttrah-souq",
+      "regionId": "muscat",
+      "nameEn": "Muttrah Souq & Old Muscat Quarter",
+      "nameAr": "سوق مطرح ومسقط القديمة",
+      "governorateEn": "Muscat",
+      "governorateAr": "مسقط",
+      "lat": 23.6203,
+      "lng": 58.5644,
+      "radiusKm": 2,
+      "dressCodeEn": "Respectful shoulders-and-knees coverage in historic bazaar alleys and near Al Alam Palace.",
+      "dressCodeAr": "تغطية الكتفين والركبتين باحترام داخل أزقة السوق التاريخي ومحيط قصر العلم.",
+      "etiquetteRulesEn": [
+        "Ask permission before photographing shopkeepers or traditional silver artisans.",
+        "Souq alleys close midday between 13:00 and 16:00 — best visited early morning or evening.",
+        "Expect friendly bargaining on frankincense and textiles; pay cash OMR for small spice purchases."
+      ],
+      "etiquetteRulesAr": [
+        "الاستئذان قبل تصوير أصحاب الدكاكين وحرفيي الفضة.",
+        "تُغلق أغلب الدكاكين وقت الظهيرة من ١:٠٠ إلى ٤:٠٠ عصراً.",
+        "المساومة الودية مرحب بها، ويُفضل الدفع النقدي بالريال للمشتريات الصغيرة."
+      ],
+      "visitingHoursEn": "Daily · 08:30–13:00 & 16:00–22:00",
+      "visitingHoursAr": "يومياً · ٨:٣٠–١٣:٠٠ و ١٦:٠٠–٢٢:٠٠"
+    },
+    {
+      "id": "seeb-mabela-souq",
+      "regionId": "muscat",
+      "nameEn": "Al Seeb Corniche & Fish Souq",
+      "nameAr": "كورنيش السيب وسوق السمك التقليدي",
+      "governorateEn": "Muscat (Seeb / Mabela)",
+      "governorateAr": "مسقط (السيب / المعبيلة)",
+      "lat": 23.6815,
+      "lng": 58.1887,
+      "radiusKm": 2.5,
+      "dressCodeEn": "Modest casual attire covering shoulders and knees; seaside family promenade etiquette.",
+      "dressCodeAr": "ملابس محتشمة مناسبة للأماكن العائلية العامة على طول الواجهة البحرية.",
+      "etiquetteRulesEn": [
+        "Morning fish auction peaks 06:30–09:00 AM; keep walkways clear for fishermen.",
+        "Do not photograph local families picnicking along the Seeb beach parks.",
+        "Stop by neighborhood karak & sambusa cafés along the corniche rather than expecting hot tea in baqalas."
+      ],
+      "etiquetteRulesAr": [
+        "ذروة سوق السمك الصباحي من ٦:٣٠ إلى ٩:٠٠ صباحاً؛ افسح المجال للصيادين.",
+        "احترم خصوصية العائلات العُمانية في حدائق الكورنيش ولا تلتقط صوراً لها.",
+        "للكرك والسمبوسة الطازجة توجه لمقاهي الكورنيش الشعبية."
+      ],
+      "visitingHoursEn": "Market 06:00–13:00 · Corniche Open 24h",
+      "visitingHoursAr": "السوق ٦:٠٠–١٣:٠٠ · الكورنيش مفتوح دائماً"
+    },
+    {
+      "id": "nakhal-fort",
+      "regionId": "batinah",
+      "nameEn": "Nakhal Fort & Ain Al Thawwarah",
+      "nameAr": "قلعة نخل وعين الثوارة",
+      "governorateEn": "Al Batinah South",
+      "governorateAr": "جنوب الباطنة",
+      "lat": 23.3944,
+      "lng": 57.8292,
+      "radiusKm": 2.5,
+      "dressCodeEn": "Cover shoulders and knees; wear water sandals with modesty shorts if dipping feet in warm spring.",
+      "dressCodeAr": "تغطية الكتفين والركبتين؛ ملابس محتشمة عند الجلوس على حافة العين الدافئة.",
+      "etiquetteRulesEn": [
+        "Keep falaj channels clean — no soap, shampoo, or litter near spring basins.",
+        "Mind low-ceiling heritage doorways inside Nakhal Fort.",
+        "Observe quiet respect around local families picnicking under the date palms."
+      ],
+      "etiquetteRulesAr": [
+        "الحفاظ على نظافة مياه الفلج ومنع استخدام الصابون أو ترك المخلفات.",
+        "الانتباه للأبواب المنخفضة والدرج التاريخي داخل القلعة.",
+        "مراعاة خصوصية العائلات المتنزهة تحت ظلال النخيل."
+      ],
+      "visitingHoursEn": "Fort 08:00–16:00 · Spring Daylight Hours",
+      "visitingHoursAr": "القلعة ٨:٠٠–١٦:٠٠ · العين طوال النهار"
+    },
+    {
+      "id": "rustaq-hazm",
+      "regionId": "batinah",
+      "nameEn": "Rustaq Fort & Al Hazm Castle",
+      "nameAr": "قلعة الرستاق وحصن الحزم",
+      "governorateEn": "Al Batinah South",
+      "governorateAr": "جنوب الباطنة",
+      "lat": 23.3908,
+      "lng": 57.4244,
+      "radiusKm": 3,
+      "dressCodeEn": "Modest breathable clothing covering upper arms and knees inside historic fortification halls.",
+      "dressCodeAr": "ملابس قطنية محتشمة تغطي الذراعين والركبتين داخل أروقة القلاع التاريخية.",
+      "etiquetteRulesEn": [
+        "Audio guide headsets at Al Hazm Castle explain hidden defensive shafts — walk carefully near embrasures.",
+        "Al Kasfah hot sulfur springs nearby have separated bathing etiquette — verify local signage.",
+        "Support local date-syrup (dibs) stalls outside the fort gates."
+      ],
+      "etiquetteRulesAr": [
+        "استخدم الدليل الصوتي في حصن الحزم وانتبه للممرات الدفاعية الضيقة.",
+        "عيون الكسفة الكبريتية القريبة تخضع لضوابط خصوصية منفصلة، التزم باللوحات الإرشادية.",
+        "ادعم باعة الدبس والتمور العُمانية عند بوابة الحصن."
+      ],
+      "visitingHoursEn": "Sat–Thu 08:00–16:00 · Fri 08:00–11:00",
+      "visitingHoursAr": "السبت–الخميس ٨:٠٠–١٦:٠٠ · الجمعة ٨:٠٠–١١:٠٠"
+    },
+    {
+      "id": "nizwa-fort",
+      "regionId": "dakhiliyah",
+      "nameEn": "Nizwa Fort & Friday Souq",
+      "nameAr": "قلعة نزوى وسوق الجمعة التراثي",
+      "governorateEn": "Al Dakhiliyah",
+      "governorateAr": "الداخلية",
+      "lat": 22.9333,
+      "lng": 57.5303,
+      "radiusKm": 2,
+      "dressCodeEn": "Shoulders and knees covered; breathable cotton or linen recommended.",
+      "dressCodeAr": "تغطية الكتفين والركبتين؛ يُنصح بارتداء أقمشة قطنية خفيفة.",
+      "etiquetteRulesEn": [
+        "Ask permission before photographing local elders or livestock auction bidders.",
+        "Friday goat & cattle auction starts sharply at 06:30 AM — arrive by 06:15 AM.",
+        "Greet vendors with \"As-salamu alaykum\" before negotiating souq prices."
+      ],
+      "etiquetteRulesAr": [
+        "الاستئذان قبل تصوير البائعين وكبار السن في السوق التقليدي.",
+        "يبدأ مزاد المواشي كل جمعة الساعة ٦:٣٠ صباحاً — يُفضل الوصول باكراً.",
+        "البدء بالتحية العمانية قبل المساومة في السوق."
+      ],
+      "visitingHoursEn": "Daily · 08:00 – 20:00 (Fri morning break 11:30–13:30)",
+      "visitingHoursAr": "يومياً · ٨:٠٠ – ٢٠:٠٠ (استراحة الجمعة ١١:٣٠–١٣:٣٠)"
+    },
+    {
+      "id": "jebel-akhdar-villages",
+      "regionId": "dakhiliyah",
+      "nameEn": "Jebel Akhdar Terraced Villages (Al Ayn & Al Aqur)",
+      "nameAr": "قرى الجبل الأخضر المدرجة (العين والعقر)",
+      "governorateEn": "Al Dakhiliyah",
+      "governorateAr": "الداخلية",
+      "lat": 23.0731,
+      "lng": 57.6694,
+      "radiusKm": 4.5,
+      "dressCodeEn": "Modest mountain-village attire covering shoulders and knees; sturdy hiking shoes.",
+      "dressCodeAr": "ملابس محتشمة تناسب القرى الجبلية مع أحذية مشي متينة.",
+      "etiquetteRulesEn": [
+        "4x4 vehicle with low-range (4L) is strictly mandatory at Birkat Al Mouz Royal Oman Police checkpoint.",
+        "Do not step into active falaj irrigation channels or pick roses/pomegranates without a host.",
+        "Respect private mudbrick courtyards along the three-village walking trail."
+      ],
+      "etiquetteRulesAr": [
+        "مركبة دفع رباعي إلزامية عند نقطة شرطة بركة الموز لصعود الجبل.",
+        "عدم النزول في قنوات الأفلاج أو قطف الورد والرمان دون إذن المزارعين.",
+        "احترام خصوصية البيوت الطينية المسكونة على مسار المشي بين القرى."
+      ],
+      "visitingHoursEn": "Daylight Trail · 06:30 – 17:30",
+      "visitingHoursAr": "المسار النهاري · ٦:٣٠ – ١٧:٣٠"
+    },
+    {
+      "id": "misfat-al-abriyeen",
+      "regionId": "dakhiliyah",
+      "nameEn": "Misfat Al Abriyeen Old Village",
+      "nameAr": "قرية مسفاة العبريين الأثرية",
+      "governorateEn": "Al Hamra, Al Dakhiliyah",
+      "governorateAr": "الحمراء، الداخلية",
+      "lat": 23.1404,
+      "lng": 57.3131,
+      "radiusKm": 1.8,
+      "dressCodeEn": "Conservative village dress code strictly posted at entrance gate (long trousers/skirts, covered shoulders).",
+      "dressCodeAr": "ملابس محتشمة تغطي الكتفين والساقين وفق اللوحات الإرشادية عند مدخل القرية.",
+      "etiquetteRulesEn": [
+        "Follow yellow-red-white painted trail arrows so you do not wander into private family homes.",
+        "Never step directly into the falaj drinking channel or leave drones hovering over rooftops.",
+        "Park outside the main heritage gate; narrow village lanes are pedestrian only."
+      ],
+      "etiquetteRulesAr": [
+        "اتبع علامات المسار الملونة لتجنب الدخول إلى المساكن الخاصة.",
+        "يُمنع منعاً باتاً تلويث الفلج أو إطلاق طائرات الدرون فوق بيوت الأهالي.",
+        "أوقف مركبتك في المواقف الخارجية قبل البوابة التراثية."
+      ],
+      "visitingHoursEn": "Daily · 07:00 – 18:00 (Quiet after dusk)",
+      "visitingHoursAr": "يومياً · ٧:٠٠ – ١٨:٠٠ (هدوء بعد الغروب)"
+    },
+    {
+      "id": "wadi-shab",
+      "regionId": "sharqiyah",
+      "nameEn": "Wadi Shab & Tiwi Oasis",
+      "nameAr": "وادي شاب وواحة طيوي",
+      "governorateEn": "Ash Sharqiyah South",
+      "governorateAr": "جنوب الشرقية",
+      "lat": 22.8384,
+      "lng": 59.2454,
+      "radiusKm": 3,
+      "dressCodeEn": "Modest swimwear (t-shirt & knee-length shorts) inside canyon pools; cover up on return trail.",
+      "dressCodeAr": "ملابس سباحة محتشمة داخل البرك المائية وتغطية الجسم عند المشي في القرية.",
+      "etiquetteRulesEn": [
+        "Never enter the gorge if clouds or rain appear upstream — flash floods arrive within minutes.",
+        "Use waterproof bags for phones; leave no plastic or sunscreen residue in freshwater pools.",
+        "Boat crossing runs 08:00–17:00 (1 OMR round-trip cash per person)."
+      ],
+      "etiquetteRulesAr": [
+        "تجنب دخول الوادي تماماً عند رصد سحب رعدية أو أمطار في أعالي الجبال.",
+        "حمل حقيبة مقاومة للماء والحفاظ على نظافة برك المياه العذبة.",
+        "قوارب العبور تعمل من ٨:٠٠ صباحاً حتى ٥:٠٠ عصراً (١ ر.ع ذهاباً وإياباً)."
+      ],
+      "visitingHoursEn": "Boat Ferry · 08:00 – 17:00",
+      "visitingHoursAr": "عبارة القارب · ٨:٠٠ – ١٧:٠٠"
+    },
+    {
+      "id": "ras-al-jinz",
+      "regionId": "sharqiyah",
+      "nameEn": "Ras Al Jinz Turtle Reserve",
+      "nameAr": "محمية السلاحف برأس الجنز",
+      "governorateEn": "Sur, Ash Sharqiyah South",
+      "governorateAr": "صور، جنوب الشرقية",
+      "lat": 22.4256,
+      "lng": 59.8261,
+      "radiusKm": 3.5,
+      "dressCodeEn": "Dark, non-reflective outdoor layers & walking shoes for night/dawn beach conservation walks.",
+      "dressCodeAr": "ملابس داكنة مريحة وأحذية مشي مناسبة للجولات الليلية والفجرية على الشاطئ.",
+      "etiquetteRulesEn": [
+        "Flash photography, phone screens, and white flashlights are strictly banned near nesting green turtles.",
+        "Stay strictly behind your conservation ranger and keep 3+ meters distance.",
+        "Do not touch hatchlings or block their path toward the Arabian Sea."
+      ],
+      "etiquetteRulesAr": [
+        "يُمنع الفلاش وشاشات الهواتف والأضواء البيضاء تماماً قرب السلاحف.",
+        "التزم بالبقاء خلف المرشد البيئي وحافظ على مسافة ٣ أمتار على الأقل.",
+        "لا تلمس صغار السلاحف ولا تعترض طريقها نحو البحر."
+      ],
+      "visitingHoursEn": "Guided Walks · 21:00 Night & 05:00 Dawn",
+      "visitingHoursAr": "جولات مرشدة · ٩:٠٠ مساءً و ٥:٠٠ فجراً"
+    },
+    {
+      "id": "salalah-al-baleed",
+      "regionId": "dhofar",
+      "nameEn": "Al Baleed Archaeological Park & Salalah Mosque",
+      "nameAr": "منتزه البليد الأثري وجامع السلطان قابوس بصلالة",
+      "governorateEn": "Dhofar (Salalah)",
+      "governorateAr": "ظفار (صلالة)",
+      "lat": 17.0089,
+      "lng": 54.1336,
+      "radiusKm": 2.5,
+      "dressCodeEn": "Full conservative attire (headscarf & full coverage for women at Salalah Grand Mosque).",
+      "dressCodeAr": "ملابس محتشمة كاملة مع غطاء الرأس للنساء عند زيارة جامع السلطان قابوس.",
+      "etiquetteRulesEn": [
+        "Museum of the Frankincense Land is air-conditioned — ideal shelter during 12:00–16:00.",
+        "Do not climb ancient limestone ruins around the medieval port moat.",
+        "Respect Dhofari elders harvesting and trading frankincense resin in Al Haffah Souq nearby."
+      ],
+      "etiquetteRulesAr": [
+        "متحف أرض اللبان مكيف ومثالي للزيارة خلال ساعات الظهيرة ١٢:٠٠–١٦:٠٠.",
+        "عدم التسلق على الجدران الحجرية الأثرية للميناء القديم.",
+        "احترام تقاليد البيع في سوق الحافة المجاور عند تجربة اللبان الظفاري."
+      ],
+      "visitingHoursEn": "Park & Museum · 08:00 – 20:00",
+      "visitingHoursAr": "المنتزه والمتحف · ٨:٠٠ – ٢٠:٠٠"
+    },
+    {
+      "id": "khasab-castle",
+      "regionId": "musandam-wusta",
+      "nameEn": "Khasab Castle & Musandam Fjords",
+      "nameAr": "حصن خصب وأخوار مسندم",
+      "governorateEn": "Musandam",
+      "governorateAr": "مسندم",
+      "lat": 26.1912,
+      "lng": 56.2454,
+      "radiusKm": 3,
+      "dressCodeEn": "Modest resort/hiking clothes in Khasab town; bring dry cover-up for dhow boat landings.",
+      "dressCodeAr": "ملابس محتشمة داخل مدينة خصب مع غطاء جاف عند ركوب السفن الخشبية التقليدية.",
+      "etiquetteRulesEn": [
+        "Keep respectful distance from remote Kumzar & Khor Sham fishing hamlets accessible only by boat.",
+        "Carry original passport/ID for Musandam highway & maritime checkpoints.",
+        "Never feed dolphins or toss food packaging into fjord waters."
+      ],
+      "etiquetteRulesAr": [
+        "احترم خصوصية قرى الصيادين المعزولة مثل كمزار وخور شم عند المرور بالقارب.",
+        "احتفظ بجواز السفر أو البطاقة المدنية لنقاط العبور البرية والبحرية.",
+        "لا تطعم الدلافين ولا تلقِ أي مخلفات في مياه الأخوار."
+      ],
+      "visitingHoursEn": "Castle 08:00–16:00 · Dhow Cruises 09:30–16:00",
+      "visitingHoursAr": "الحصن ٨:٠٠–١٦:٠٠ · رحلات الداو ٩:٣٠–١٦:٠٠"
+    },
+    {
+      "id": "ibri-bat-tombs",
+      "regionId": "dhahirah-buraimi",
+      "nameEn": "UNESCO Bat Beehive Tombs & Ibri Castle",
+      "nameAr": "مدافن بات الأثرية (اليونسكو) وحصن عبري",
+      "governorateEn": "Ad Dhahirah",
+      "governorateAr": "الظاهرة",
+      "lat": 23.2572,
+      "lng": 56.7458,
+      "radiusKm": 4,
+      "dressCodeEn": "Breathable sun-protective long sleeves, hat, and sturdy closed boots over rocky desert plateau.",
+      "dressCodeAr": "ملابس قطنية بأكمام طويلة للحماية من الشمس مع أحذية متينة للتضاريس الصخرية.",
+      "etiquetteRulesEn": [
+        "5,000-year-old Bronze Age stone tombs are fragile — observe from marked paths and do not move stones.",
+        "Visit Bat Tombs at sunrise (06:30–09:00) or late afternoon (16:30–18:00) to avoid exposed plateau heat.",
+        "Ibri Souq dates & pottery stalls are lively early morning; greet craftspeople warmly."
+      ],
+      "etiquetteRulesAr": [
+        "المدافن البرونزية عمرها ٥٠٠٠ عام — شاهدها من المسارات المحددة دون تحريك الحجارة.",
+        "يُفضل زيارة مدافن بات عند الشروق أو قبل الغروب لتجنب حرارة الهضبة المكشوفة.",
+        "ينشط سوق عبري للتمور والفخار صباحاً؛ بادر بالتحية الودودة للحرفيين."
+      ],
+      "visitingHoursEn": "Tombs Open Sunrise–Sunset · Castle 08:00–16:00",
+      "visitingHoursAr": "المدافن من الشروق للغروب · الحصن ٨:٠٠–١٦:٠٠"
+    }
+  ],
+  "version": "v1"
+}
