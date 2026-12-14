@@ -1,9 +1,14 @@
 import type {
   AppFeedbackEntry,
+  DailyChatUsage,
+  DailyScanUsage,
   HeritageGeofence,
+  HeritageStampEntry,
   MembershipInvoiceEntry,
   MembershipSubscriptionState,
   MembershipTier,
+  OfflineStoryPackRecord,
+  PilotWaitlistEntry,
   SadeeqChatMessage,
   SadeeqPlannerResponse,
   ScanAnalysisResult,
@@ -35,9 +40,9 @@ export const STORAGE_KEYS = {
   sadeeqHistory: 'safar_oman_sadeeq_history_v1',
   tripItems: 'safar_oman_trip_items_v1',
   smeWishlist: 'safar_oman_sme_wishlist_v1',
-  smeCatalog: 'safar_oman_sme_catalog_v1',
-  etiquetteRules: 'safar_oman_etiquette_cache_v1',
-  cheatSheet: 'safar_oman_phrase_baqala_cheatsheet_v1',
+  smeCatalog: 'safar_oman_sme_catalog_v2',
+  etiquetteRules: 'safar_oman_etiquette_cache_v2',
+  cheatSheet: 'safar_oman_phrase_baqala_cheatsheet_v2',
   weatherCache: 'safar_oman_weather_cache_v1',
   lastScan: 'safar_oman_last_scan_v1',
   simulatedOffline: 'safar_oman_sim_offline_v1',
@@ -45,16 +50,21 @@ export const STORAGE_KEYS = {
   tripRatings: 'safar_oman_trip_ratings_v1',
   appFeedback: 'safar_oman_app_feedback_v1',
   scanCount: 'safar_oman_scan_count_v1',
+  dailyScanUsage: 'safar_oman_daily_scan_usage_v1',
+  pilotWaitlist: 'safar_oman_pilot_waitlist_v1',
   spotReviews: 'safar_oman_spot_reviews_v1',
   smePartnerApps: 'safar_oman_sme_partner_apps_v1',
   membershipTier: 'safar_oman_membership_tier_v1',
   membershipReceipt: 'safar_oman_membership_receipt_v1',
-  membershipSubscription: 'safar_oman_membership_sub_v1',
-  membershipInvoices: 'safar_oman_membership_invoices_v1',
+  membershipSubscription: 'safar_oman_membership_sub_v2',
+  membershipInvoices: 'safar_oman_membership_invoices_v2',
   checklist4x4: 'safar_oman_4x4_checklist_v1',
   tripForecastCache: 'safar_oman_trip_forecast_v1',
   majlisGames: 'safar_oman_majlis_games_v1',
   tripProgressMeta: 'safar_oman_trip_progress_v1',
+  dailyChatUsage: 'safar_oman_daily_chat_usage_v1',
+  heritageStamps: 'safar_oman_heritage_stamps_v1',
+  offlineStoryPacks: 'safar_oman_offline_story_packs_v1',
 } as const;
 
 export const SAFAR_STATE_EVENT = 'safar-oman-state-updated';
@@ -166,13 +176,12 @@ export function initializeOfflineKnowledgeCache(): void {
     Array.isArray(existingCatalog) &&
     existingCatalog.length === SME_PRODUCTS.length &&
     existingCatalog[0]?.priceOmr === SME_PRODUCTS[0].priceOmr &&
-    existingCatalog.some((p) => Boolean(p.featuredPartner)) &&
     existingCatalog.every(
       (p) =>
         Boolean(p.whatsappPhone) &&
-        Boolean(p.riyadaVerified) &&
         Array.isArray(p.pickupDeliveryOptionsEn) &&
-        p.pickupDeliveryOptionsEn.length > 0
+        p.pickupDeliveryOptionsEn.length > 0 &&
+        !p.pickupDeliveryOptionsEn.includes('Hotel Drop-off in Muscat')
     );
   if (!catalogIsCurrent) {
     safeWriteJson(STORAGE_KEYS.smeCatalog, SME_PRODUCTS);
@@ -206,12 +215,11 @@ export function readCachedSmeCatalog(): SmeProduct[] {
     Array.isArray(cached) &&
     cached.length === SME_PRODUCTS.length &&
     cached[0]?.priceOmr === SME_PRODUCTS[0].priceOmr &&
-    cached.some((p) => Boolean(p.featuredPartner)) &&
     cached.every(
       (p) =>
-        Boolean(p.riyadaVerified) &&
         Array.isArray(p.pickupDeliveryOptionsEn) &&
-        p.pickupDeliveryOptionsEn.length > 0
+        p.pickupDeliveryOptionsEn.length > 0 &&
+        !p.pickupDeliveryOptionsEn.includes('Hotel Drop-off in Muscat')
     )
   ) {
     return cached;
@@ -293,9 +301,17 @@ export function readMajlisGameScores(): MajlisGameScores {
   };
 }
 
+export function getHeritageHuntPoints(stamps: HeritageStampEntry[] = readHeritageStamps()): number {
+  return stamps.reduce((sum, s) => sum + (Number(s.points) || 0), 0);
+}
+
 export function getSafarExplorerScore(scores: MajlisGameScores): number {
   return (
-    scores.dialectBest + scores.landmarkBest + scores.baqalaBest + scores.wadiBest
+    scores.dialectBest +
+    scores.landmarkBest +
+    scores.baqalaBest +
+    scores.wadiBest +
+    getHeritageHuntPoints()
   );
 }
 
@@ -399,6 +415,117 @@ export function appendAppFeedback(entry: AppFeedbackEntry): AppFeedbackEntry[] {
   return next;
 }
 
+export const DAILY_FREE_SCAN_LIMIT = 5;
+
+function getLocalTodayKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function readDailyScanUsage(): DailyScanUsage {
+  const today = getLocalTodayKey();
+  const stored = safeReadJson<DailyScanUsage | null>(STORAGE_KEYS.dailyScanUsage, null);
+  if (stored && stored.dateKey === today && typeof stored.count === 'number') {
+    return { dateKey: today, count: Math.max(0, stored.count) };
+  }
+  return { dateKey: today, count: 0 };
+}
+
+export function incrementDailyScanUsage(): DailyScanUsage {
+  const current = readDailyScanUsage();
+  const next: DailyScanUsage = {
+    dateKey: getLocalTodayKey(),
+    count: current.count + 1,
+  };
+  safeWriteJson(STORAGE_KEYS.dailyScanUsage, next);
+  notifySafarStateChange();
+  return next;
+}
+
+export function getRemainingFreeScans(): number {
+  const usage = readDailyScanUsage();
+  return Math.max(0, DAILY_FREE_SCAN_LIMIT - usage.count);
+}
+
+export const DAILY_CHAT_LIMIT = 15;
+
+export function readDailyChatUsage(): DailyChatUsage {
+  const today = getLocalTodayKey();
+  const stored = safeReadJson<DailyChatUsage | null>(STORAGE_KEYS.dailyChatUsage, null);
+  if (stored && stored.dateKey === today && typeof stored.count === 'number') {
+    return { dateKey: today, count: Math.max(0, stored.count) };
+  }
+  return { dateKey: today, count: 0 };
+}
+
+export function incrementDailyChatUsage(): DailyChatUsage {
+  const current = readDailyChatUsage();
+  const next: DailyChatUsage = {
+    dateKey: getLocalTodayKey(),
+    count: current.count + 1,
+  };
+  safeWriteJson(STORAGE_KEYS.dailyChatUsage, next);
+  notifySafarStateChange();
+  return next;
+}
+
+export function getRemainingDailyChats(): number {
+  const usage = readDailyChatUsage();
+  return Math.max(0, DAILY_CHAT_LIMIT - usage.count);
+}
+
+export function readHeritageStamps(): HeritageStampEntry[] {
+  const stored = safeReadJson<HeritageStampEntry[]>(STORAGE_KEYS.heritageStamps, []);
+  return Array.isArray(stored) ? stored : [];
+}
+
+export function unlockHeritageStamp(entry: HeritageStampEntry): {
+  stamps: HeritageStampEntry[];
+  newlyUnlocked: boolean;
+} {
+  const prev = readHeritageStamps();
+  if (prev.some((s) => s.stopId === entry.stopId)) {
+    return { stamps: prev, newlyUnlocked: false };
+  }
+  const next = [entry, ...prev];
+  safeWriteJson(STORAGE_KEYS.heritageStamps, next);
+  notifySafarStateChange();
+  return { stamps: next, newlyUnlocked: true };
+}
+
+export function readSavedOfflineStoryPacks(): OfflineStoryPackRecord[] {
+  const stored = safeReadJson<OfflineStoryPackRecord[]>(STORAGE_KEYS.offlineStoryPacks, []);
+  return Array.isArray(stored) ? stored : [];
+}
+
+export function isStoryPackSavedOffline(packId: string): boolean {
+  return readSavedOfflineStoryPacks().some((rec) => rec.packId === packId);
+}
+
+export function saveStoryPackOffline(packId: string): OfflineStoryPackRecord[] {
+  const prev = readSavedOfflineStoryPacks();
+  const record: OfflineStoryPackRecord = {
+    packId,
+    savedAt: new Date().toISOString(),
+  };
+  const next = [record, ...prev.filter((r) => r.packId !== packId)];
+  safeWriteJson(STORAGE_KEYS.offlineStoryPacks, next);
+  notifySafarStateChange();
+  return next;
+}
+
+export function readPilotWaitlistEntry(): PilotWaitlistEntry | null {
+  return safeReadJson<PilotWaitlistEntry | null>(STORAGE_KEYS.pilotWaitlist, null);
+}
+
+export function savePilotWaitlistEntry(entry: PilotWaitlistEntry): void {
+  safeWriteJson(STORAGE_KEYS.pilotWaitlist, entry);
+  notifySafarStateChange();
+}
+
 export function readScanCount(): number {
   const stored = safeReadJson<number | null>(STORAGE_KEYS.scanCount, null);
   if (typeof stored === 'number' && Number.isFinite(stored) && stored >= 0) {
@@ -426,7 +553,7 @@ const DEFAULT_COMMUNITY_SPOT_REVIEWS: SpotReviewEntry[] = [
     spotNameEn: 'Wadi Shab',
     spotNameAr: 'وادي شاب',
     rating: 5,
-    safetyCrowdTags: ['Quiet before 08:30 AM', 'Wadi Dry & Safe'],
+    safetyCrowdTags: ['Quiet before 08:30 AM', 'Low forecast risk'],
     comment: 'Arrived at 07:45 AM on Tuesday — first boat across and crystal-clear swimming pools before tour buses arrived.',
     authorName: 'Salim Al-Harthy',
     isUserSubmitted: false,
@@ -489,10 +616,7 @@ export function appendSmePartnerApplication(
 }
 
 export function readMembershipTier(): MembershipTier {
-  const stored = safeReadJson<MembershipTier | null>(STORAGE_KEYS.membershipTier, null);
-  if (stored === 'explorer' || stored === 'plus' || stored === 'family') {
-    return stored;
-  }
+  // Pilot version runs on the free Explorer tier while Safar Plus is waitlist-only.
   return 'explorer';
 }
 
@@ -501,8 +625,9 @@ export function saveMembershipTier(tier: MembershipTier): void {
   notifySafarStateChange();
 }
 
-export function getSmeDiscountRate(tier: MembershipTier): number {
-  return tier === 'plus' || tier === 'family' ? 0.15 : 0;
+export function getSmeDiscountRate(_tier: MembershipTier): number {
+  // No member discounts active in pilot version.
+  return 0;
 }
 
 export interface MembershipPaymentReceipt {

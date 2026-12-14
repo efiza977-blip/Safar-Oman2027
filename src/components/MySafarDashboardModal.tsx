@@ -16,22 +16,17 @@ import {
   Star,
   MapPin,
   Send,
-  Sparkles,
   MessageSquareHeart,
   Check,
   Crown,
-  Calendar,
-  Receipt,
-  CreditCard,
-  Users,
+  Award,
 } from 'lucide-react';
 import type {
-  AppFeedbackCategory,
   AppFeedbackEntry,
+  HeritageStampEntry,
   Language,
-  MembershipInvoiceEntry,
-  MembershipSubscriptionState,
   MembershipTier,
+  PilotWaitlistEntry,
   SpotReviewEntry,
   TabId,
   TripPlanItem,
@@ -42,16 +37,17 @@ import { UI_COPY } from '../i18n/translations';
 import {
   appendAppFeedback,
   appendSpotReview,
+  getSafarExplorerScore,
   readAppFeedback,
   readCachedSadeeqState,
   readDownloadedMapIds,
-  readMembershipInvoices,
-  readMembershipSubscription,
+  readHeritageStamps,
+  readMajlisGameScores,
+  readPilotWaitlistEntry,
   readScanCount,
   readSpotReviews,
   readTripRatings,
   SAFAR_STATE_EVENT,
-  saveMembershipSubscription,
 } from '../utils/offlineStorage';
 import {
   downloadGpxSegment,
@@ -80,15 +76,6 @@ interface MySafarDashboardModalProps {
   onClearAll: () => void;
 }
 
-const FEEDBACK_CATEGORIES: AppFeedbackCategory[] = [
-  'scanner',
-  'planner',
-  'radar',
-  'marketplace',
-  'performance',
-  'suggestion',
-];
-
 function formatOmr(val: number): string {
   return val.toFixed(3);
 }
@@ -116,7 +103,7 @@ export function MySafarDashboardModal({
   onClose,
   onNavigateTab,
   onOpenSafarPlus,
-  onSelectMembershipTier,
+  onSelectMembershipTier: _onSelectMembershipTier,
   onUpdateQty,
   onRemoveItem,
   onClearAll,
@@ -141,10 +128,13 @@ export function MySafarDashboardModal({
   const [spotReviews, setSpotReviews] = useState<SpotReviewEntry[]>(() => readSpotReviews());
   const [tripRatings, setTripRatings] = useState<TripRating[]>(() => readTripRatings());
   const [appFeedbackList, setAppFeedbackList] = useState<AppFeedbackEntry[]>(() => readAppFeedback());
-  const [subscription, setSubscription] = useState<MembershipSubscriptionState>(() =>
-    readMembershipSubscription(membershipTier)
+  const [waitlistEntry, setWaitlistEntry] = useState<PilotWaitlistEntry | null>(() =>
+    readPilotWaitlistEntry()
   );
-  const [invoices, setInvoices] = useState<MembershipInvoiceEntry[]>(() => readMembershipInvoices());
+  const [heritageStamps, setHeritageStamps] = useState<HeritageStampEntry[]>(() =>
+    readHeritageStamps()
+  );
+  const [majlisScores, setMajlisScores] = useState(() => readMajlisGameScores());
 
   // Trip & Spot Review Form State
   const [selectedSpotId, setSelectedSpotId] = useState<string>(OMAN_HIDDEN_GEMS[0].id);
@@ -155,12 +145,12 @@ export function MySafarDashboardModal({
   const [spotError, setSpotError] = useState<string | null>(null);
   const [spotSavedFlash, setSpotSavedFlash] = useState(false);
 
-  // General App Feedback Form State
+  // General App Feedback Form State (3 concise pilot questions)
   const [appRating, setAppRating] = useState<number>(0);
   const [appHover, setAppHover] = useState<number>(0);
-  const [appCategory, setAppCategory] = useState<AppFeedbackCategory>('planner');
-  const [appTags, setAppTags] = useState<string[]>([]);
-  const [appComment, setAppComment] = useState('');
+  const [confusingNote, setConfusingNote] = useState('');
+  const [wouldUseOnTrip, setWouldUseOnTrip] = useState<'yes' | 'maybe' | 'no'>('yes');
+  const [appSubmitting, setAppSubmitting] = useState(false);
   const [appError, setAppError] = useState<string | null>(null);
   const [appSavedFlash, setAppSavedFlash] = useState(false);
 
@@ -171,8 +161,9 @@ export function MySafarDashboardModal({
     setSpotReviews(readSpotReviews());
     setTripRatings(readTripRatings());
     setAppFeedbackList(readAppFeedback());
-    setSubscription(readMembershipSubscription(membershipTier));
-    setInvoices(readMembershipInvoices());
+    setWaitlistEntry(readPilotWaitlistEntry());
+    setHeritageStamps(readHeritageStamps());
+    setMajlisScores(readMajlisGameScores());
   };
 
   useEffect(() => {
@@ -227,6 +218,7 @@ export function MySafarDashboardModal({
   // Offline packs ready = downloaded GPX routes + core auto-cached packs (Phrasebook, Etiquette, Saved Plan if any)
   const coreCachedPacks = 2 + (activePlan ? 1 : 0);
   const offlinePacksCount = downloadedMaps.length + coreCachedPacks;
+  const explorerScore = getSafarExplorerScore(majlisScores);
 
   const spotChoices = useMemo(() => {
     const base = OMAN_HIDDEN_GEMS.map((gem) => ({
@@ -298,12 +290,6 @@ export function MySafarDashboardModal({
     );
   };
 
-  const toggleAppTag = (tag: string) => {
-    setAppTags((prev) =>
-      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
-    );
-  };
-
   const handleSubmitSpotReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (spotRating < 1) {
@@ -334,29 +320,56 @@ export function MySafarDashboardModal({
     window.setTimeout(() => setSpotSavedFlash(false), 2600);
   };
 
-  const handleSubmitAppFeedback = (e: React.FormEvent) => {
+  const handleSubmitAppFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
     if (appRating < 1) {
       setAppError(appFbT.selectRatingError);
       return;
     }
     setAppError(null);
+    setAppSubmitting(true);
+
+    const trimmedNote = confusingNote.trim();
+    let syncedOnline = false;
+    if (!isOffline) {
+      try {
+        const resp = await fetch('/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            kind: 'app_feedback',
+            rating: appRating,
+            category: 'suggestion',
+            tags: [],
+            confusingNote: trimmedNote,
+            wouldUseOnTrip,
+            comment: trimmedNote,
+          }),
+        });
+        syncedOnline = resp.ok;
+      } catch {
+        syncedOnline = false;
+      }
+    }
 
     const entry: AppFeedbackEntry = {
       id: `appfb-${Date.now()}`,
       rating: appRating,
-      category: appCategory,
-      tags: appTags,
-      comment: appComment.trim(),
+      category: 'suggestion',
+      tags: [],
+      confusingNote: trimmedNote,
+      wouldUseOnTrip,
+      comment: trimmedNote,
       createdAt: new Date().toISOString(),
-      synced: !isOffline,
+      synced: syncedOnline,
     };
     const next = appendAppFeedback(entry);
     setAppFeedbackList(next);
     setAppRating(0);
     setAppHover(0);
-    setAppTags([]);
-    setAppComment('');
+    setConfusingNote('');
+    setWouldUseOnTrip('yes');
+    setAppSubmitting(false);
     setAppSavedFlash(true);
     window.setTimeout(() => setAppSavedFlash(false), 2600);
   };
@@ -369,6 +382,8 @@ export function MySafarDashboardModal({
       rating: number;
       tags: string[];
       comment: string;
+      confusingNote?: string;
+      wouldUseOnTrip?: 'yes' | 'maybe' | 'no';
       author: string;
       isUser: boolean;
       createdAt: string;
@@ -401,10 +416,14 @@ export function MySafarDashboardModal({
     const apps: LogEntry[] = appFeedbackList.map((af) => ({
       id: af.id,
       kind: 'app',
-      title: appFbT.categories[af.category],
+      title: appFbT.modalTitle,
       rating: af.rating,
-      tags: af.tags,
-      comment: af.comment,
+      tags: af.wouldUseOnTrip
+        ? [`${appFbT.wouldUseQuestion} ${appFbT.wouldUseOptions[af.wouldUseOnTrip]}`]
+        : af.tags,
+      comment: af.confusingNote || af.comment,
+      confusingNote: af.confusingNote,
+      wouldUseOnTrip: af.wouldUseOnTrip,
       author: t.communityLog.youBadge,
       isUser: true,
       createdAt: af.createdAt,
@@ -421,7 +440,18 @@ export function MySafarDashboardModal({
       return combined.filter((item) => item.kind === 'app');
     }
     return combined;
-  }, [spotReviews, tripRatings, appFeedbackList, logFilter, isAr, lang, appFbT.categories, t.communityLog.youBadge]);
+  }, [
+    spotReviews,
+    tripRatings,
+    appFeedbackList,
+    logFilter,
+    isAr,
+    lang,
+    appFbT.modalTitle,
+    appFbT.wouldUseQuestion,
+    appFbT.wouldUseOptions,
+    t.communityLog.youBadge,
+  ]);
 
   if (!open) return null;
 
@@ -572,9 +602,55 @@ export function MySafarDashboardModal({
           </div>
 
           {section === 'overview' ? (
-            /* 2. Saved Trip Plan & SME Cart */
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left: Active Sadeeq Itinerary */}
+            <div className="space-y-5">
+              {/* Safar Explorer Score & Heritage Hunt Stamps */}
+              <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                    <Award className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                    <span>{t.stampsTitle}</span>
+                  </div>
+                  <div className="inline-flex items-center gap-2 text-xs">
+                    <span className="text-[#5C554C] dark:text-[#BDB4A6]">{t.stats.explorerTitle}:</span>
+                    <span className="font-mono font-bold text-sm text-[#0E4D52] dark:text-[#5DC2C9]">
+                      {explorerScore}
+                    </span>
+                  </div>
+                </div>
+
+                {heritageStamps.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5C554C] dark:text-[#BDB4A6]">
+                    <span>{t.stampsEmpty}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onNavigateTab('planner');
+                        onClose();
+                      }}
+                      className="font-semibold text-[#0E4D52] dark:text-[#5DC2C9] hover:underline cursor-pointer"
+                    >
+                      {t.openPlannerBtn}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {heritageStamps.map((stamp) => (
+                      <div
+                        key={stamp.stopId}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 dark:bg-emerald-950/40 dark:border-emerald-700/50 dark:text-emerald-200 text-xs font-semibold"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />
+                        <span>{isAr ? stamp.stampTitleAr : stamp.stampTitleEn}</span>
+                        <span className="font-mono text-[11px] opacity-80">+{stamp.points}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Saved Trip Plan & SME Cart */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left: Active Sadeeqti Itinerary */}
               <div className="lg:col-span-6 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
                   <div className="flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
@@ -846,16 +922,17 @@ export function MySafarDashboardModal({
                   </div>
                 )}
               </div>
+              </div>
             </div>
           ) : section === 'subscription' ? (
-            /* 2B. Manage Subscription (Active Tier, Renewal Date & Simulated Invoice History) */
+            /* 2B. Plans & Pilot Waitlist (Free Explorer + 2.500 OMR Safar Plus Trip Pass Waitlist) */
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left: Active Membership Tier & Renewal Overview */}
-              <div className="lg:col-span-5 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
+              {/* Left: Free Explorer Tier */}
+              <div className="lg:col-span-6 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                      <Crown className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                      <Compass className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
                       <span>{t.subscription.title}</span>
                     </div>
                     <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
@@ -868,96 +945,27 @@ export function MySafarDashboardModal({
                   </span>
                 </div>
 
-                {/* Tier Banner Box */}
-                <div className="rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#0E4D52] dark:bg-[#146B72] text-white flex items-center justify-center shrink-0">
-                      {membershipTier === 'family' ? (
-                        <Users className="w-5 h-5" />
-                      ) : membershipTier === 'plus' ? (
-                        <Sparkles className="w-5 h-5" />
-                      ) : (
-                        <Compass className="w-5 h-5" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-[11px] font-medium text-[#5C554C] dark:text-[#BDB4A6]">
-                        {t.subscription.currentTierLabel}
-                      </div>
-                      <h3 className="font-display-serif text-xl font-bold text-[#1D1B18] dark:text-[#F4EFE6]">
-                        {safarPlusT.tiers[membershipTier].name}
-                      </h3>
-                    </div>
+                <div className="rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 space-y-2.5">
+                  <div className="text-[11px] font-medium text-[#5C554C] dark:text-[#BDB4A6]">
+                    {t.subscription.currentTierLabel}
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 text-xs">
-                    <div className="space-y-0.5">
-                      <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                        {t.subscription.billingCycleLabel}
-                      </div>
-                      <div className="font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                        {subscription.billingCycle === 'monthly'
-                          ? t.subscription.cycleMonthly
-                          : subscription.billingCycle === 'trip'
-                            ? t.subscription.cycleTrip
-                            : t.subscription.cycleFree}
-                      </div>
-                    </div>
-
-                    <div className="space-y-0.5">
-                      <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                        {t.subscription.renewalDateLabel}
-                      </div>
-                      <div className="inline-flex items-center gap-1.5 font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                        <Calendar className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {subscription.renewalDate
-                            ? new Date(subscription.renewalDate).toLocaleDateString(
-                                isAr ? 'ar-OM' : 'en-GB',
-                                { year: 'numeric', month: 'short', day: 'numeric' }
-                              )
-                            : t.subscription.noRenewalText}
-                        </span>
-                      </div>
-                    </div>
+                  <h3 className="font-display-serif text-xl font-bold text-[#1D1B18] dark:text-[#F4EFE6]">
+                    {safarPlusT.tiers.explorer.name}
+                  </h3>
+                  <div className="font-mono text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                    {safarPlusT.tiers.explorer.priceMain}
                   </div>
-
-                  {membershipTier !== 'explorer' && (
-                    <div className="flex items-center justify-between pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 text-xs">
-                      <span className="text-[#5C554C] dark:text-[#BDB4A6]">
-                        {t.subscription.autoRenewLabel}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const updated: MembershipSubscriptionState = {
-                            ...subscription,
-                            autoRenew: !subscription.autoRenew,
-                          };
-                          setSubscription(updated);
-                          saveMembershipSubscription(updated);
-                        }}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
-                          subscription.autoRenew
-                            ? 'bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
-                            : 'bg-[#EFE9DF] text-[#5C554C] dark:bg-[#151C1E] dark:text-[#BDB4A6]'
-                        }`}
-                      >
-                        {subscription.autoRenew
-                          ? t.subscription.autoRenewOn
-                          : t.subscription.autoRenewOff}
-                      </button>
-                    </div>
-                  )}
+                  <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
+                    {t.subscription.noRenewalText}
+                  </p>
                 </div>
 
-                {/* Active Tier Perks Summary */}
                 <div className="space-y-2">
                   <div className="text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
                     {t.subscription.activePerksHeading}
                   </div>
                   <ul className="space-y-1.5">
-                    {safarPlusT.tiers[membershipTier].perks.map((perk) => (
+                    {safarPlusT.tiers.explorer.perks.map((perk) => (
                       <li
                         key={perk}
                         className="flex items-start gap-2 text-xs text-[#5C554C] dark:text-[#BDB4A6]"
@@ -968,122 +976,67 @@ export function MySafarDashboardModal({
                     ))}
                   </ul>
                 </div>
-
-                {/* Manage Actions */}
-                <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenSafarPlus();
-                    }}
-                    className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
-                  >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    <span>{t.subscription.upgradeChangeBtn}</span>
-                  </button>
-
-                  {membershipTier !== 'explorer' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectMembershipTier('explorer');
-                        const freeSub: MembershipSubscriptionState = {
-                          tier: 'explorer',
-                          status: 'active',
-                          billingCycle: 'free',
-                          activatedAt: new Date().toISOString(),
-                          renewalDate: null,
-                          autoRenew: false,
-                        };
-                        setSubscription(freeSub);
-                        saveMembershipSubscription(freeSub);
-                      }}
-                      className="min-h-[40px] inline-flex items-center justify-center px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 text-xs font-medium text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6] whitespace-nowrap cursor-pointer"
-                    >
-                      {t.subscription.downgradeFreeBtn}
-                    </button>
-                  )}
-                </div>
               </div>
 
-              {/* Right: Simulated Invoice History */}
-              <div className="lg:col-span-7 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                    <Receipt className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
-                    <span>{t.subscription.invoiceHistoryTitle}</span>
+              {/* Right: Safar Plus Trip Pass (2.500 OMR / trip) Pilot Waitlist */}
+              <div className="lg:col-span-6 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
+                <div className="flex items-start justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#8B4E20] dark:text-[#E4B887]">
+                      <Crown className="w-4 h-4" />
+                      <span>{safarPlusT.tiers.plus.name}</span>
+                    </div>
+                    <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
+                      {safarPlusT.tiers.plus.priceMain} · {safarPlusT.tiers.plus.priceSub}
+                    </p>
                   </div>
-                  <span className="font-mono tabular-nums text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                    {invoices.length} {t.subscription.invoiceCountSuffix}
+                  {waitlistEntry && (
+                    <span className="px-2.5 py-0.5 rounded-md bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 text-[11px] font-semibold whitespace-nowrap shrink-0">
+                      {safarPlusT.waitlistJoinedBadge}
+                    </span>
+                  )}
+                </div>
+
+                {waitlistEntry ? (
+                  <div className="rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-emerald-500/30 p-4 space-y-2 text-xs">
+                    <div className="font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                      {waitlistEntry.name}
+                    </div>
+                    <div className="font-mono text-[11px] text-[#0E4D52] dark:text-[#5DC2C9]">
+                      #{waitlistEntry.id} · {waitlistEntry.contact}
+                    </div>
+                    <div className="text-[#5C554C] dark:text-[#BDB4A6]">
+                      {waitlistEntry.tripTiming}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
+                    {t.subscription.invoiceEmpty}
+                  </p>
+                )}
+
+                <div className="rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/10 p-3 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                    {safarPlusT.tiers.family.name}
+                  </span>
+                  <span className="text-[#8B4E20] dark:text-[#E4B887] font-semibold">
+                    {safarPlusT.comingSoonBtn}
                   </span>
                 </div>
 
-                {invoices.length === 0 ? (
-                  <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6] py-8 text-center">
-                    {t.subscription.invoiceEmpty}
-                  </p>
-                ) : (
-                  <div className="space-y-2.5 max-h-[390px] overflow-y-auto pe-1">
-                    {invoices.map((inv) => (
-                      <div
-                        key={inv.invoiceId}
-                        className="p-3.5 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-[#0E4D52] dark:text-[#5DC2C9]">
-                              #{inv.invoiceId}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 text-[10px] font-semibold">
-                              {t.subscription.paidBadge}
-                            </span>
-                            <span className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                              {new Date(inv.paidAt).toLocaleDateString(
-                                isAr ? 'ar-OM' : 'en-GB',
-                                { year: 'numeric', month: 'short', day: 'numeric' }
-                              )}
-                            </span>
-                          </div>
-                          <div className="text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                            {safarPlusT.tiers[inv.tier].name}
-                          </div>
-                          <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                            {inv.methodLabel}
-                            {inv.last4 ? ` •••• ${inv.last4}` : ''}
-                            {inv.renewalDate
-                              ? ` · ${
-                                  isAr ? 'صالح حتى' : 'Valid until'
-                                } ${new Date(inv.renewalDate).toLocaleDateString(
-                                  isAr ? 'ar-OM' : 'en-GB',
-                                  { month: 'short', day: 'numeric', year: 'numeric' }
-                                )}`
-                              : ''}
-                          </div>
-                        </div>
-
-                        <div className="text-start sm:text-end shrink-0">
-                          <div className="font-mono tabular-nums text-sm font-bold text-[#1D1B18] dark:text-[#F4EFE6]">
-                            {formatOmr(inv.amountOmr)} {currency}
-                          </div>
-                          <div className="text-[10px] text-[#5C554C] dark:text-[#BDB4A6]">
-                            {inv.billingCycle === 'monthly'
-                              ? isAr
-                                ? 'شهري'
-                                : 'Monthly'
-                              : inv.billingCycle === 'trip'
-                                ? isAr
-                                  ? 'تذكرة رحلة'
-                                  : 'Trip Pass'
-                                : isAr
-                                  ? 'مجاني'
-                                  : 'Free'}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSafarPlus();
+                  }}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B56E37] hover:bg-[#9E5E2D] text-white text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  <Crown className="w-4 h-4" />
+                  <span>
+                    {waitlistEntry ? safarPlusT.waitlistJoinedBtn : safarPlusT.upgradePayBtn}
+                  </span>
+                </button>
               </div>
             </div>
           ) : (
@@ -1245,10 +1198,11 @@ export function MySafarDashboardModal({
                     </button>
                   </form>
                 ) : (
-                  <form onSubmit={handleSubmitAppFeedback} className="space-y-3.5">
+                  <form onSubmit={handleSubmitAppFeedback} className="space-y-4">
+                    {/* 1. Was it useful? (1-5) */}
                     <div className="space-y-1.5">
                       <div className="text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                        {appFbT.ratingQuestion}
+                        {appFbT.usefulQuestion}
                       </div>
                       <div
                         className="flex items-center gap-1"
@@ -1266,7 +1220,7 @@ export function MySafarDashboardModal({
                                 setAppError(null);
                               }}
                               aria-label={`${star} / 5`}
-                              className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl hover:bg-[#F6F2EA] dark:hover:bg-[#1B2326] cursor-pointer"
+                              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl hover:bg-[#F6F2EA] dark:hover:bg-[#1B2326] cursor-pointer"
                             >
                               <Star
                                 className={`w-6 h-6 transition-colors ${
@@ -1286,69 +1240,45 @@ export function MySafarDashboardModal({
                       </div>
                     </div>
 
+                    {/* 2. What was confusing? */}
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="dash-app-confusing"
+                        className="block text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
+                      >
+                        {appFbT.confusingQuestion}
+                      </label>
+                      <textarea
+                        id="dash-app-confusing"
+                        rows={2}
+                        value={confusingNote}
+                        onChange={(e) => setConfusingNote(e.target.value)}
+                        placeholder={appFbT.confusingPlaceholder}
+                        className="w-full px-3 py-2 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] text-xs sm:text-sm text-[#1D1B18] placeholder:text-[#5C554C]/70 focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] dark:placeholder:text-[#BDB4A6]/60 dark:focus:ring-[#5DC2C9]"
+                      />
+                    </div>
+
+                    {/* 3. Would you use it on a trip? (yes/maybe/no) */}
                     <div className="space-y-1.5">
                       <div className="text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                        {appFbT.categoryLabel}
+                        {appFbT.wouldUseQuestion}
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                        {FEEDBACK_CATEGORIES.map((cat) => (
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['yes', 'maybe', 'no'] as const).map((opt) => (
                           <button
-                            key={cat}
+                            key={opt}
                             type="button"
-                            onClick={() => setAppCategory(cat)}
-                            className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-medium truncate cursor-pointer ${
-                              appCategory === cat
-                                ? 'bg-[#0E4D52] border-[#0E4D52] dark:bg-[#146B72] dark:border-[#146B72] text-white font-semibold'
-                                : 'bg-[#FBF9F5] border-[#1D1B18]/12 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#F4EFE6]'
+                            onClick={() => setWouldUseOnTrip(opt)}
+                            className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                              wouldUseOnTrip === opt
+                                ? 'bg-[#0E4D52] border-[#0E4D52] dark:bg-[#146B72] dark:border-[#146B72] text-white'
+                                : 'bg-[#FBF9F5] border-[#1D1B18]/15 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#1B2326] dark:border-[#F4EFE6]/15 dark:text-[#F4EFE6]'
                             }`}
                           >
-                            {appFbT.categories[cat]}
+                            {appFbT.wouldUseOptions[opt]}
                           </button>
                         ))}
                       </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                        {appFbT.tagsLabel}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {appFbT.tags.map((tag) => {
-                          const selected = appTags.includes(tag);
-                          return (
-                            <button
-                              key={tag}
-                              type="button"
-                              onClick={() => toggleAppTag(tag)}
-                              className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs cursor-pointer ${
-                                selected
-                                  ? 'bg-[#B56E37]/15 border-[#B56E37]/45 text-[#8B4E20] dark:bg-[#B56E37]/25 dark:border-[#E4B887]/45 dark:text-[#E4B887] font-semibold'
-                                  : 'bg-[#F6F2EA] border-[#1D1B18]/10 text-[#5C554C] dark:bg-[#1B2326] dark:border-[#F4EFE6]/10 dark:text-[#BDB4A6]'
-                              }`}
-                            >
-                              <Sparkles className="w-3 h-3" />
-                              <span>{tag}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="dash-app-comment"
-                        className="block text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
-                      >
-                        {appFbT.commentLabel}
-                      </label>
-                      <textarea
-                        id="dash-app-comment"
-                        rows={2}
-                        value={appComment}
-                        onChange={(e) => setAppComment(e.target.value)}
-                        placeholder={appFbT.commentPlaceholder}
-                        className="w-full px-3 py-2 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] text-xs sm:text-sm text-[#1D1B18] placeholder:text-[#5C554C]/70 focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] dark:placeholder:text-[#BDB4A6]/60 dark:focus:ring-[#5DC2C9]"
-                      />
                     </div>
 
                     {appError && (
@@ -1365,10 +1295,11 @@ export function MySafarDashboardModal({
 
                     <button
                       type="submit"
-                      className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs sm:text-sm font-medium cursor-pointer"
+                      disabled={appSubmitting}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs sm:text-sm font-medium disabled:opacity-60 cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5 rtl:rotate-180" />
-                      <span>{appFbT.submitBtn}</span>
+                      <span>{appSubmitting ? appFbT.submitting : appFbT.submitBtn}</span>
                     </button>
                   </form>
                 )}

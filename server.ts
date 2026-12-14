@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import http from 'http';
 import express, { type Request, type Response } from 'express';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import fs from 'fs';
@@ -102,8 +103,107 @@ const WEATHER_CACHE_TTL_MS = 120_000;
 const tripForecastCache = new Map<string, { timestamp: number; data: TripLocationForecast }>();
 const FORECAST_CACHE_TTL_MS = 180_000;
 
+interface PersistedFeedbackRecord {
+  id: string;
+  kind: 'trip_rating' | 'spot_review' | 'app_feedback';
+  rating: number;
+  category: string;
+  tags: string[];
+  confusingNote?: string;
+  wouldUseOnTrip?: 'yes' | 'maybe' | 'no';
+  comment: string;
+  planTitle?: string;
+  spotName?: string;
+  receivedAt: string;
+}
+
+interface PersistedSmeAppRecord {
+  id: string;
+  businessName: string;
+  villageWilayat: string;
+  craftCategory: string;
+  riyadaStatus: string;
+  listingTier?: string;
+  whatsappNumber: string;
+  notes: string;
+  submittedAt: string;
+}
+
+interface PersistedWaitlistRecord {
+  id: string;
+  name: string;
+  contact: string;
+  tripTiming: string;
+  note?: string;
+  passInterest: 'plus_trip_pass';
+  submittedAt: string;
+}
+
+interface SafarDiskStore {
+  feedbackLog: PersistedFeedbackRecord[];
+  smePartnerApplications: PersistedSmeAppRecord[];
+  waitlistLog: PersistedWaitlistRecord[];
+}
+
+const DATA_DIR = path.resolve(__dirname, '.safar-data');
+const STORE_FILE = path.join(DATA_DIR, 'store.json');
+
+function loadPersistedStore(): SafarDiskStore {
+  try {
+    if (fs.existsSync(STORE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8')) as Partial<SafarDiskStore>;
+      return {
+        feedbackLog: Array.isArray(parsed.feedbackLog) ? parsed.feedbackLog : [],
+        smePartnerApplications: Array.isArray(parsed.smePartnerApplications)
+          ? parsed.smePartnerApplications
+          : [],
+        waitlistLog: Array.isArray(parsed.waitlistLog) ? parsed.waitlistLog : [],
+      };
+    }
+  } catch {
+    // Fallback to empty in-memory store
+  }
+  return { feedbackLog: [], smePartnerApplications: [], waitlistLog: [] };
+}
+
+function savePersistedStore(store: SafarDiskStore): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(STORE_FILE, JSON.stringify(store, null, 2), 'utf8');
+  } catch {
+    // Ignore disk write failure on read-only environments
+  }
+}
+
+const AI_RATE_LIMIT_WINDOW_MS = 60_000;
+const AI_RATE_LIMIT_MAX_REQUESTS = 12;
+const aiRateLimitHits = new Map<string, number[]>();
+
+function enforceAiRateLimit(req: Request, res: Response): boolean {
+  const forwarded = req.headers['x-forwarded-for'];
+  const rawIp =
+    typeof forwarded === 'string'
+      ? forwarded.split(',')[0].trim()
+      : req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const recent = (aiRateLimitHits.get(rawIp) ?? []).filter(
+    (ts) => now - ts < AI_RATE_LIMIT_WINDOW_MS
+  );
+  if (recent.length >= AI_RATE_LIMIT_MAX_REQUESTS) {
+    aiRateLimitHits.set(rawIp, recent);
+    res.status(429).json({ error: 'Busy right now, try the demo sample' });
+    return false;
+  }
+  recent.push(now);
+  aiRateLimitHits.set(rawIp, recent);
+  return true;
+}
+
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -222,7 +322,11 @@ async function startServer() {
         .map((id) => cityWeatherCache.get(id)?.data)
         .filter((z): z is WeatherZone => Boolean(z));
 
-      return res.json({ zones, cached: missingCities.length === 0 });
+      return res.json({
+        zones,
+        cached: missingCities.length === 0,
+        fetchedAt: new Date().toISOString(),
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load Open-Meteo weather.';
       return res.status(502).json({ error: message });
@@ -330,7 +434,11 @@ async function startServer() {
         .map((id) => tripForecastCache.get(id)?.data)
         .filter((f): f is TripLocationForecast => Boolean(f));
 
-      return res.json({ forecasts, cached: missingCities.length === 0 });
+      return res.json({
+        forecasts,
+        cached: missingCities.length === 0,
+        fetchedAt: new Date().toISOString(),
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load 3-day trip forecast.';
       return res.status(502).json({ error: message });
@@ -338,6 +446,7 @@ async function startServer() {
   });
 
   app.post('/api/scan-product', async (req: Request, res: Response) => {
+    if (!enforceAiRateLimit(req, res)) return;
     try {
       const { imageBase64, mimeType } = req.body ?? {};
       if (typeof imageBase64 !== 'string' || typeof mimeType !== 'string') {
@@ -364,16 +473,16 @@ async function startServer() {
             },
             {
               text: `Analyze this product, baqala grocery item, or traditional Omani craft photo.
-Provide accurate bidirectional English and Arabic translation of any visible packaging or label text, explain its ingredients or craft materials and cultural heritage in Oman, estimate its fair local baqala or souq price range in Omani Rials (OMR), and recommend the closest matching partnered Omani SME ID from this exact list:
+Provide accurate bidirectional English and Arabic translation of any visible packaging or label text, explain its ingredients or craft materials and cultural heritage in Oman, estimate its fair local baqala or souq price range in Omani Rials (OMR), and recommend the closest matching sample Omani artisan ID from this exact list:
 - "sme-jebel-rosewater" (Clay-Pot Distilled Damask Rosewater — Al-Riyami Traditional Distillery, 4.500 OMR)
 - "sme-al-riyami-rosebuds" (Dried Mountain Rosebuds — Al-Riyami Traditional Distillery, 3.000 OMR)
-- "sme-sidr-honey" (Raw Mountain Samar Honey — Wadi Bani Habib Orchard Collective, 12.000 OMR)
-- "sme-pomegranate-box" (Fresh Seasonal Pomegranate Box — Wadi Bani Habib Orchard Collective, 5.500 OMR)
+- "sme-sidr-honey" (Raw Mountain Samar Honey — Wadi Bani Habib Orchard, 12.000 OMR)
+- "sme-pomegranate-box" (Fresh Seasonal Pomegranate Box — Wadi Bani Habib Orchard, 5.500 OMR)
 - "sme-bahla-pottery" (Hand-thrown Bahla Clay Water Jug Jahlah — Al-Busaidi Heritage Pottery, 7.000 OMR)
 - "sme-bahla-majmar" (Traditional Frankincense Burner Majmar — Al-Busaidi Heritage Pottery, 4.000 OMR)
 - "sme-hojari-frankincense" (Royal Hojari Green Frankincense Resin — Dhofar Luban Harvesters, 8.500 OMR)
 - "sme-royal-halwa" (Copper-Kettle Royal Saffron Halwa — Al-Amri Heritage Halwa House, 6.500 OMR)
-- "sme-al-hamra-rose-blend" (Roasted Cardamom Kahwa & Rose Mist — Al-Abriyeen Mountain Craft Co-op, 8.000 OMR)`,
+- "sme-al-hamra-rose-blend" (Roasted Cardamom Kahwa & Rose Mist — Al-Abriyeen Mountain Craft, 8.000 OMR)`,
             },
           ],
         },
@@ -443,11 +552,13 @@ Provide accurate bidirectional English and Arabic translation of any visible pac
   });
 
   app.post('/api/sadeeq-planner', async (req: Request, res: Response) => {
+    if (!enforceAiRateLimit(req, res)) return;
     try {
       const {
         budgetOmr,
         days,
         startingCity,
+        destination,
         hasFourByFour,
         vehicleOwnership,
         rentalCostOmr,
@@ -475,6 +586,8 @@ Provide accurate bidirectional English and Arabic translation of any visible pac
       }
       const validCity =
         typeof startingCity === 'string' && startingCity.trim() ? startingCity.trim().slice(0, 60) : 'Muscat';
+      const validDest =
+        typeof destination === 'string' && destination.trim() ? destination.trim().slice(0, 80) : '';
       const has4x4 = Boolean(hasFourByFour);
       const validMood =
         typeof mood === 'string' && mood.trim() ? mood.trim().slice(0, 140) : 'Quiet Sunday wadi escape';
@@ -487,7 +600,7 @@ Provide accurate bidirectional English and Arabic translation of any visible pac
               (item): item is { role: string; text: string } =>
                 Boolean(item && typeof item.role === 'string' && typeof item.text === 'string')
             )
-            .map((item) => `${item.role === 'user' ? 'Traveler' : 'Sadeeq'}: ${item.text.slice(0, 300)}`)
+            .map((item) => `${item.role === 'user' ? 'Traveler' : 'Sadeeqti'}: ${item.text.slice(0, 300)}`)
             .join('\n')
         : '';
 
@@ -513,7 +626,7 @@ Provide accurate bidirectional English and Arabic translation of any visible pac
       const ai = getAiClient();
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: `Recent Sadeeq conversation:
+        contents: `Recent Sadeeqti conversation:
 ${safeHistory || '(New planning session)'}
 
 Unified Traveler Profile:
@@ -521,6 +634,7 @@ Unified Traveler Profile:
 - Target Budget: ${parsedBudget} OMR (STRICT CEILING: default total of budgetAllocation MUST be <= ${parsedBudget} OMR)
 - Duration: ${parsedDays} days
 - Starting City: ${validCity}
+${validDest ? `- Chosen Destination Focus: ${validDest}` : ''}
 - Vehicle Plan: ${vehicleSummary}
 - Mood / Vibe: ${validMood}
 ${freeText ? `- Traveler Question / Request: ${freeText}` : ''}
@@ -528,28 +642,29 @@ ${ratingsContext ? `- Traveler Feedback on Past Plans (use to improve this route
 
 ${roleInstruction}
 
-Respond as Sadeeq ("Friend"), a warm, deeply knowledgeable Omani local companion and travel strategist.
+Respond as Sadeeqti ("My Friend", female Omani guide), speaking warmly in short, simple sentences with a light Omani flavor.
 CRITICAL OMANI CULTURAL ACCURACY RULE:
 - NEVER suggest buying karak tea or sambusa from a baqala. In Oman, neighborhood baqalas strictly sell cold bottled water, canned/bottled juices, packaged snacks, ice, and basic grocery supplies. Hot karak chai and fresh sambusa come exclusively from local roadside karak stalls, traditional coffee shops (maqha), and cafés.
+- NEVER invent specific unverified ticket prices, exact driving distances, or official partnerships—use general guidance and note approximate estimates honestly.
 
 You MUST know and cover ALL of Oman's hidden gems AND famous hot spots, caves, and deserts when relevant:
 - Hidden & Adventure Gems: Wadi Tiwi, Wadi Al Arbeieen, Wadi Bani Awf & Bilad Sayt, Misfat Al Abriyeen, Ain Al Thawwarah (Nakhal), Bandar Al Khairan, Wakan Village
 - Famous Caves & Deserts: Al Hoota Cave (20°C limestone cavern near Al Hamra, ideal 12–4 PM shade), Wahiba Sands (Sharqiya Desert), Rub' al Khali (Empty Quarter dunes in Dhofar)
-- Iconic Hot Spots & Coast: Jebel Akhdar (Saiq Plateau), Jebel Shams (Balcony Walk), Wadi Bani Khalid & Mukal Cave, Wadi Darbat (Salalah), Bimmah Sinkhole & Fins Beach, Daymaniyat Islands, Ras Al Jinz Turtle Reserve, Nizwa Fort & Friday Souq, Muttrah Corniche & Royal Opera House.
+- Iconic Hot Spots & Coast: Jebel Akhdar (Saiq Plateau & Al Ayn), Jebel Shams (Balcony Walk), Wadi Bani Khalid & Mukal Cave, Wadi Darbat (Salalah), Bimmah Sinkhole & Fins Beach, Daymaniyat Islands, Ras Al Jinz Turtle Reserve, Nizwa Fort & Friday Souq, Muttrah Corniche & Royal Opera House.
 
 Requirements:
-1. Provide a warm conversational reply from Sadeeq (sadeeqReplyEn & sadeeqReplyAr) addressing their role (${role}), budget (${parsedBudget} OMR), duration (${parsedDays} days), personal/rental vehicle (${ownership}), mood, and any question.
+1. Provide a warm conversational reply from Sadeeqti (sadeeqReplyEn & sadeeqReplyAr) addressing their role (${role}), destination${validDest ? ` (${validDest})` : ''}, budget (${parsedBudget} OMR), duration (${parsedDays} days), personal/rental vehicle (${ownership}), mood, and any question.
 2. Output 3 tailored Oman destinations (recommendedGems) with:
    - Exact 4x4 vs 2WD access guidance and insider local tip tailored to a ${role === 'resident' ? 'Oman Resident off-road/weekend explorer' : 'Tourist needing cultural & logistical tips'}
-   - Smart Crowd & Timing Forecast showing Best Days for Peace & Quiet (e.g., Sundays through Tuesdays before 09:00 AM with low highway traffic) and Peak Crowded Days (e.g., Fridays, Saturdays, and public holidays when local families & weekend traffic surge — great for lively social atmosphere or avoid for solitude)
-   - Estimated OMR fuel/4x4, guide, and cave/boat/entry costs.
-3. ${scheduleInstruction} Every day/phase MUST have 4 sequential blocks: Morning (07:30–11:30), Midday Shade Protocol (12:00–16:00 — strictly shaded/indoor museums, Al Hoota Cave, souqs, fort interiors, falaj oasis shade, or cool Jebel Akhdar altitude with isMiddayShaded=true), Late Afternoon (16:15–18:30), and Evening (19:00–21:30). Include peacefulDays and crowdedDays guidance for each day/phase.
-4. Provide realistic itemized OMR costs (budgetAllocation) for the full ${parsedDays}-day stay covering accommodationOmr, fourByFourOmr (${ownership === 'personal' ? 'MUST be 0' : `rental cost around ${parsedRentalCost} OMR if it fits inside ${parsedBudget} OMR`}), campingGearOmr, tourGuideOmr, baqalaFoodOmr (baqala cold water/snacks + karak stall/café meals), and activitiesAndEntryOmr. The SUM of all 6 categories MUST NOT exceed ${parsedBudget} OMR.
-5. Provide 3 live tour guide comparison tiers (guideComparisons): Tier 1 must be a budget-fitting self-guided or community audio tier (e.g. 0 to 8 OMR/day), Tier 2 a Ministry-Licensed Heritage Guide (e.g. 25–35 OMR/day), and Tier 3 a Private 4x4 Expedition Specialist (e.g. 45–65 OMR/day). Mark recommended=true ONLY on a tier whose total (${parsedDays} * dailyRateOmr) fits within ${parsedBudget} OMR.`,
+   - Smart Crowd & Timing Forecast showing Best Days for Peace & Quiet and Peak Crowded Days (labeled clearly as typical patterns)
+   - Estimated OMR fuel/4x4, guide, and entry costs.
+3. ${scheduleInstruction} Every day/phase MUST have 4 sequential blocks: Morning (07:30–11:30), Midday Shade Protocol (12:00–16:00 — strictly shaded/indoor places with isMiddayShaded=true), Late Afternoon (16:15–18:30), and Evening (19:00–21:30). Include peacefulDays and crowdedDays guidance for each day/phase.
+4. Provide realistic approximate OMR costs (budgetAllocation) for the full ${parsedDays}-day stay covering accommodationOmr, fourByFourOmr (${ownership === 'personal' ? 'MUST be 0' : `rental cost around ${parsedRentalCost} OMR if it fits inside ${parsedBudget} OMR`}), campingGearOmr, tourGuideOmr, baqalaFoodOmr, and activitiesAndEntryOmr. The SUM of all 6 categories MUST NOT exceed ${parsedBudget} OMR.
+5. Provide 3 tour guide comparison tiers (guideComparisons): Tier 1 self-guided (0 OMR/day), Tier 2 local heritage guide (approx. 25–35 OMR/day), and Tier 3 4x4 specialist (approx. 45–65 OMR/day). Mark recommended=true ONLY on a tier whose total (${parsedDays} * dailyRateOmr) fits within ${parsedBudget} OMR.`,
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
           systemInstruction:
-            'You are Sadeeq (صديق), Oman’s warm, trusted local AI friend and trip planner. Tailor advice distinctly when travelerRole is tourist (cultural/etiquette/translation cues) versus resident (off-road/weekend-escape tracks and hidden spots). All pricing is in Omani Rials (OMR). Always respect Omani cultural reality: baqalas only sell cold water, juices, snacks, and basic supplies, whereas karak tea and sambusa come from roadside karak stalls, traditional coffee shops, and cafés. Keep default budget sums strictly <= target budget. Always return fluent English and natural Arabic for all bilingual fields.',
+            'You are Sadeeqti (صديقتي), Oman’s warm, trusted female local AI guide and trip planner. Speak warmly in short, simple sentences with a gentle Omani touch. Tailor advice distinctly when travelerRole is tourist versus resident. All pricing is approximate in Omani Rials (OMR). Always respect Omani cultural reality: baqalas only sell cold water, juices, snacks, and basic supplies, whereas karak tea and sambusa come from roadside karak stalls, traditional coffee shops, and cafés. Keep default budget sums strictly <= target budget. Always return fluent English and natural female-voiced Arabic for all bilingual fields.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -850,22 +965,74 @@ Requirements:
 
       return res.json({ plan: parsed });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Sadeeq Trip Planner failed.';
+      const message = err instanceof Error ? err.message : 'Sadeeqti planner failed.';
       return res.status(500).json({ error: message });
     }
   });
 
-  const feedbackLog: Array<{
-    id: string;
-    kind: 'trip_rating' | 'spot_review' | 'app_feedback';
-    rating: number;
-    category: string;
-    tags: string[];
-    comment: string;
-    planTitle?: string;
-    spotName?: string;
-    receivedAt: string;
-  }> = [];
+  app.post('/api/sadeeqti-chat', async (req: Request, res: Response) => {
+    if (!enforceAiRateLimit(req, res)) return;
+    try {
+      const { message, lang, destination, history } = req.body ?? {};
+      const userMessage = typeof message === 'string' ? message.trim().slice(0, 600) : '';
+      const userLang = lang === 'ar' ? 'ar' : 'en';
+      const destContext =
+        typeof destination === 'string' && destination.trim() ? destination.trim().slice(0, 100) : '';
+
+      if (!userMessage) {
+        return res.status(400).json({
+          error: userLang === 'ar' ? 'يرجى كتابة سؤالك أولاً.' : 'Please type your question first.',
+        });
+      }
+
+      const historyText = Array.isArray(history)
+        ? history
+            .slice(-6)
+            .filter(
+              (item): item is { role: string; text: string } =>
+                Boolean(item && typeof item.role === 'string' && typeof item.text === 'string')
+            )
+            .map((item) => `${item.role === 'user' ? 'Traveler' : 'Sadeeqti'}: ${item.text.slice(0, 250)}`)
+            .join('\n')
+        : '';
+
+      const fallbackReply =
+        userLang === 'ar'
+          ? 'لستُ متأكدة، يُرجى التأكد من الأهالي أو الجهات الرسمية.'
+          : "I'm not sure, please check with locals or official sources.";
+
+      const ai = getAiClient();
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Recent chat:
+${historyText || '(New conversation)'}
+
+${destContext ? `Current destination focus: ${destContext}` : ''}
+Language to answer in: ${userLang === 'ar' ? 'Arabic (female speaker, friendly Omani warmth)' : 'English (with light Omani touch)'}
+Traveler question: ${userMessage}`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction: `You are Sadeeqti (صديقتي), a warm, friendly Omani female travel guide.
+STRICT RULES:
+1. Reply ONLY in ${userLang === 'ar' ? 'natural, warm Arabic using a female voice (صديقتي)' : 'warm English with a light Omani touch (like "Marhaba")'}.
+2. Keep replies in 2 to 4 short, simple sentences.
+3. Answer ONLY questions about Oman travel, road/wadi/heat safety, and Omani local culture/etiquette. If the user asks about anything unrelated to Oman travel, safety, or local culture, politely remind them you only help with Oman travel, safety, and local culture.
+4. NEVER guess or invent specific opening hours, exact distances, permit fees, phone numbers, or business details. Whenever you are unsure or a detail needs local verification, reply with: "${fallbackReply}"`,
+        },
+      });
+
+      const replyText = (response.text ?? '').trim() || fallbackReply;
+      return res.json({ reply: replyText });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "I'm not sure, please check with locals or official sources.";
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  const diskStore = loadPersistedStore();
+  const feedbackLog = diskStore.feedbackLog;
+  const smePartnerApplications = diskStore.smePartnerApplications;
+  const waitlistLog = diskStore.waitlistLog;
 
   app.get('/api/feedback', (_req: Request, res: Response) => {
     return res.json({ items: feedbackLog });
@@ -890,41 +1057,39 @@ Requirements:
     const tags = Array.isArray(body.tags)
       ? body.tags.filter((t: unknown): t is string => typeof t === 'string').slice(0, 6)
       : [];
+    const confusingNote =
+      typeof body.confusingNote === 'string' ? body.confusingNote.trim().slice(0, 500) : undefined;
+    const wouldUseOnTrip: 'yes' | 'maybe' | 'no' | undefined =
+      body.wouldUseOnTrip === 'yes' || body.wouldUseOnTrip === 'maybe' || body.wouldUseOnTrip === 'no'
+        ? body.wouldUseOnTrip
+        : undefined;
     const comment = typeof body.comment === 'string' ? body.comment.trim().slice(0, 1000) : '';
     const planTitle =
       typeof body.planTitle === 'string' ? body.planTitle.trim().slice(0, 160) : undefined;
     const spotName =
       typeof body.spotName === 'string' ? body.spotName.trim().slice(0, 160) : undefined;
 
-    const record = {
+    const record: PersistedFeedbackRecord = {
       id: `fb-${Date.now()}`,
       kind,
       rating: Math.round(rating),
       category,
       tags,
+      confusingNote,
+      wouldUseOnTrip,
       comment,
       planTitle,
       spotName,
       receivedAt: new Date().toISOString(),
     };
     feedbackLog.unshift(record);
-    if (feedbackLog.length > 100) {
-      feedbackLog.length = 100;
+    if (feedbackLog.length > 200) {
+      feedbackLog.length = 200;
     }
+    savePersistedStore(diskStore);
 
     return res.status(201).json({ ok: true, feedback: record });
   });
-
-  const smePartnerApplications: Array<{
-    id: string;
-    businessName: string;
-    villageWilayat: string;
-    craftCategory: string;
-    riyadaStatus: string;
-    whatsappNumber: string;
-    notes: string;
-    submittedAt: string;
-  }> = [];
 
   app.get('/api/sme-partner', (_req: Request, res: Response) => {
     return res.json({ applications: smePartnerApplications });
@@ -940,6 +1105,8 @@ Requirements:
       typeof body.craftCategory === 'string' ? body.craftCategory.trim().slice(0, 40) : '';
     const riyadaStatus =
       typeof body.riyadaStatus === 'string' ? body.riyadaStatus.trim().slice(0, 40) : '';
+    const listingTier =
+      typeof body.listingTier === 'string' ? body.listingTier.trim().slice(0, 40) : 'standard';
     const whatsappNumber =
       typeof body.whatsappNumber === 'string' ? body.whatsappNumber.trim().slice(0, 30) : '';
     const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
@@ -950,24 +1117,61 @@ Requirements:
       });
     }
 
-    const record = {
+    const record: PersistedSmeAppRecord = {
       id: `SME-OM-${Math.floor(1000 + Math.random() * 9000)}`,
       businessName,
       villageWilayat,
       craftCategory: craftCategory || 'botanicals',
       riyadaStatus: riyadaStatus || 'active_riyada',
+      listingTier,
       whatsappNumber,
       notes,
       submittedAt: new Date().toISOString(),
     };
     smePartnerApplications.unshift(record);
-    if (smePartnerApplications.length > 100) {
-      smePartnerApplications.length = 100;
+    if (smePartnerApplications.length > 200) {
+      smePartnerApplications.length = 200;
     }
+    savePersistedStore(diskStore);
 
     return res.status(201).json({ ok: true, application: record });
   });
 
+  app.get('/api/waitlist', (_req: Request, res: Response) => {
+    return res.json({ entries: waitlistLog, count: waitlistLog.length });
+  });
+
+  app.post('/api/waitlist', (req: Request, res: Response) => {
+    const body = req.body ?? {};
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
+    const contact = typeof body.contact === 'string' ? body.contact.trim().slice(0, 140) : '';
+    const tripTiming =
+      typeof body.tripTiming === 'string' ? body.tripTiming.trim().slice(0, 80) : 'Flexible 2027';
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 400) : undefined;
+
+    if (!name || !contact) {
+      return res.status(400).json({ error: 'Name and email or WhatsApp contact are required.' });
+    }
+
+    const record: PersistedWaitlistRecord = {
+      id: `SF-WL-${Math.floor(1000 + Math.random() * 9000)}`,
+      name,
+      contact,
+      tripTiming,
+      note,
+      passInterest: 'plus_trip_pass',
+      submittedAt: new Date().toISOString(),
+    };
+    waitlistLog.unshift(record);
+    if (waitlistLog.length > 500) {
+      waitlistLog.length = 500;
+    }
+    savePersistedStore(diskStore);
+
+    return res.status(201).json({ ok: true, entry: record });
+  });
+
+  const httpServer = http.createServer(app);
   const distPath = path.resolve(__dirname, 'dist');
   const isProdRuntime =
     process.env.NODE_ENV === 'production' ||
@@ -975,8 +1179,14 @@ Requirements:
 
   if (!isProdRuntime) {
     const { createServer: createViteServer } = await import('vite');
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: hmrDisabled ? false : { server: httpServer },
+        ...(hmrDisabled ? { hmr: false } : {}),
+        watch: hmrDisabled ? null : undefined,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -987,7 +1197,7 @@ Requirements:
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Safar Oman server running on http://0.0.0.0:${PORT}`);
   });
 }

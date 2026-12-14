@@ -77,13 +77,50 @@ function evaluateSafety(
 export async function fetchLiveOmanWeather(
   cityIds: string[],
   forceRefresh = false
-): Promise<{ zones: WeatherZone[]; cached: boolean }> {
+): Promise<{ zones: WeatherZone[]; cached: boolean; liveLoaded: boolean; fetchedAt: string }> {
   const requestedIds = Array.from(
     new Set(cityIds.map((id) => id.trim()).filter((id) => CITY_BY_ID.has(id)))
   ).slice(0, 12);
 
   if (requestedIds.length === 0) {
     throw new Error('Please select at least one valid Oman city.');
+  }
+
+  try {
+    const query = new URLSearchParams({
+      cityIds: requestedIds.join(','),
+      ...(forceRefresh ? { refresh: '1' } : {}),
+    });
+    const proxyRes = await fetch(`/api/weather?${query.toString()}`);
+    const contentType = proxyRes.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const proxyData = (await proxyRes.json()) as {
+        zones?: WeatherZone[];
+        cached?: boolean;
+        fetchedAt?: string;
+        error?: string;
+      };
+      if (!proxyRes.ok) {
+        throw new Error(proxyData.error || `Weather service returned HTTP ${proxyRes.status}.`);
+      }
+      if (Array.isArray(proxyData.zones) && proxyData.zones.length > 0) {
+        const fetchedAt = proxyData.fetchedAt || new Date().toISOString();
+        proxyData.zones.forEach((zone) => {
+          cityWeatherCache.set(zone.id, { timestamp: Date.now(), data: zone });
+        });
+        return {
+          zones: proxyData.zones,
+          cached: Boolean(proxyData.cached),
+          liveLoaded: true,
+          fetchedAt,
+        };
+      }
+    }
+  } catch (proxyErr) {
+    // Fall through to direct Open-Meteo only when /api/weather endpoint isn't mounted (e.g. static deploy)
+    if (proxyErr instanceof Error && /Open-Meteo|HTTP 502/i.test(proxyErr.message)) {
+      throw proxyErr;
+    }
   }
 
   const now = Date.now();
@@ -178,19 +215,60 @@ export async function fetchLiveOmanWeather(
     .map((id) => cityWeatherCache.get(id)?.data)
     .filter((z): z is WeatherZone => Boolean(z));
 
-  return { zones, cached: missingCities.length === 0 };
+  return {
+    zones,
+    cached: missingCities.length === 0,
+    liveLoaded: true,
+    fetchedAt: new Date().toISOString(),
+  };
 }
 
 export async function fetchTripForecast3Day(
   cityIds: string[],
   forceRefresh = false
-): Promise<{ forecasts: TripLocationForecast[]; cached: boolean }> {
+): Promise<{ forecasts: TripLocationForecast[]; cached: boolean; liveLoaded: boolean; fetchedAt: string }> {
   const requestedIds = Array.from(
     new Set(cityIds.map((id) => id.trim()).filter((id) => CITY_BY_ID.has(id)))
   ).slice(0, 6);
 
   if (requestedIds.length === 0) {
     throw new Error('Please provide at least one valid Oman location.');
+  }
+
+  try {
+    const query = new URLSearchParams({
+      cityIds: requestedIds.join(','),
+      ...(forceRefresh ? { refresh: '1' } : {}),
+    });
+    const proxyRes = await fetch(`/api/trip-forecast?${query.toString()}`);
+    const contentType = proxyRes.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const proxyData = (await proxyRes.json()) as {
+        forecasts?: TripLocationForecast[];
+        cached?: boolean;
+        fetchedAt?: string;
+        error?: string;
+      };
+      if (!proxyRes.ok) {
+        throw new Error(proxyData.error || `3-day forecast returned HTTP ${proxyRes.status}.`);
+      }
+      if (Array.isArray(proxyData.forecasts) && proxyData.forecasts.length > 0) {
+        const fetchedAt = proxyData.fetchedAt || new Date().toISOString();
+        proxyData.forecasts.forEach((forecast) => {
+          tripForecastCache.set(forecast.cityId, { timestamp: Date.now(), data: forecast });
+        });
+        return {
+          forecasts: proxyData.forecasts,
+          cached: Boolean(proxyData.cached),
+          liveLoaded: true,
+          fetchedAt,
+        };
+      }
+    }
+  } catch (proxyErr) {
+    if (proxyErr instanceof Error && /Open-Meteo|HTTP 502/i.test(proxyErr.message)) {
+      throw proxyErr;
+    }
   }
 
   const now = Date.now();
@@ -276,5 +354,10 @@ export async function fetchTripForecast3Day(
     .map((id) => tripForecastCache.get(id)?.data)
     .filter((f): f is TripLocationForecast => Boolean(f));
 
-  return { forecasts, cached: missingCities.length === 0 };
+  return {
+    forecasts,
+    cached: missingCities.length === 0,
+    liveLoaded: true,
+    fetchedAt: new Date().toISOString(),
+  };
 }

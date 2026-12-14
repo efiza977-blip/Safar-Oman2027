@@ -155,9 +155,14 @@ export function OfflineCheatSheetPanel({
 
           {/* Compact 2-Column Grid for Fair Baqala & Roadside Prices */}
           <div className="space-y-2.5 pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-              <Tag className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
-              <span>{t.pricesHeading}</span>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                <Tag className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                <span>{t.pricesHeading}</span>
+              </div>
+              <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
+                {t.typicalPricesNote}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">

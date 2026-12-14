@@ -369,8 +369,8 @@ export const BAQALA_PRICE_CHECK_QUESTIONS: MajlisQuizQuestion[] = [
   },
   {
     id: 'baqala-jebel-rosewater',
-    tagEn: 'Verified Village Craft · Al Ayn',
-    tagAr: 'منتج حرفي أصيل · الجبل الأخضر',
+    tagEn: 'Sample Village Craft · Al Ayn',
+    tagAr: 'منتج حرفي نموذجي · الجبل الأخضر',
     promptEn:
       'In Jebel Akhdar (Al Ayn village), what is the fair direct workshop price for a 250 ml flask of clay-pot distilled Damask rosewater?',
     promptAr:
@@ -392,9 +392,9 @@ export const BAQALA_PRICE_CHECK_QUESTIONS: MajlisQuizQuestion[] = [
     ],
     correctIndex: 0,
     explanationEn:
-      'Authentic al-deejan clay-pot Damask rosewater directly from Al-Riyami Traditional Distillery is 4.500 OMR (or 3.825 OMR with Safar Plus 15% member discount in Jebel SMEs).',
+      'Typical artisan bottle prices in Al Ayn sit around 4.500 OMR (approximate), checked Dec 2026 — inquire directly with local makers.',
     explanationAr:
-      'السعر العادل المباشر من مقطرة الريامي في قرية العين هو ٤.٥٠٠ ر.ع (ويصل إلى ٣.٨٢٥ ر.ع بخصم ١٥٪ لعضوية سفر بلس في قسم حرفيو الجبل).',
+      'السعر التقديري الشائع لزجاجة ٢٥٠ مل في قرية العين يقارب ٤.٥٠٠ ر.ع (تقريبي، محدّث ديسمبر ٢٠٢٦) ويُنسّق مباشرة مع الحرفي.',
   },
   {
     id: 'baqala-laban-dates',

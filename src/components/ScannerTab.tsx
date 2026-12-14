@@ -11,13 +11,18 @@ import {
   X,
   RotateCcw,
   WifiOff,
+  Compass,
 } from 'lucide-react';
 import type { Language, ScanAnalysisResult, SmeProduct } from '../types';
 import { SAMPLE_HALWA_URL, SME_PRODUCTS } from '../data/omanData';
 import { UI_COPY } from '../i18n/translations';
 import {
+  DAILY_FREE_SCAN_LIMIT,
+  getRemainingFreeScans,
+  incrementDailyScanUsage,
   incrementScanCount,
   readCachedLastScan,
+  SAFAR_STATE_EVENT,
   saveLastScanCache,
 } from '../utils/offlineStorage';
 import { ImageWithFallback } from './ImageWithFallback';
@@ -29,7 +34,43 @@ interface ScannerTabProps {
   isOffline: boolean;
   onAddSmeToPlan: (product: SmeProduct) => void;
   onOpenMarketplaceProduct: (productId: string) => void;
+  onOpenSadeeqtiTab?: () => void;
 }
+
+const SAMPLE_ROYAL_HALWA_RESULT: ScanAnalysisResult = {
+  productNameEn: 'Royal Omani Saffron & Cardamom Halwa',
+  productNameAr: 'حلوى عُمانية ملكية بالزعفران والهيل',
+  categoryEn: 'Traditional Omani Confectionery (Sample)',
+  categoryAr: 'حلويات عُمانية تقليدية (عينة)',
+  detectedTextOriginal: 'حلوى عُمانية ملكية بالزعفران واللبان • إنتاج سلطنة عُمان',
+  translatedTextEn: 'Royal Omani Halwa with Saffron & Cardamom · Product of Oman',
+  translatedTextAr: 'حلوى عُمانية ملكية بالزعفران والهيل · صُنع في سلطنة عُمان',
+  ingredientsOrMaterialsEn: [
+    'Caramelized cane sugar & tapioca starch',
+    'Omani mountain ghee (samn)',
+    'Crushed green cardamom, saffron threads & Jebel Akhdar rosewater',
+    'Roasted Omani cashews and almonds',
+  ],
+  ingredientsOrMaterialsAr: [
+    'سكر القصب المكرمل ونشا التابيوكا',
+    'سمن جبل عُماني طبيعي',
+    'هيل أخضر مطحون وزعفران وماء ورد الجبل الأخضر',
+    'كاجو ولوز محمّص',
+  ],
+  culturalSignificanceEn:
+    'Served alongside Omani qahwa as an emblem of hospitality across majlis gatherings, Eid celebrations, and family welcomes.',
+  culturalSignificanceAr:
+    'تُقدّم مع القهوة العُمانية كرمز أصيل للضيافة في المجالس والأعياد واستقبال الضيوف.',
+  estimatedFairPriceOmrMin: 3.5,
+  estimatedFairPriceOmrMax: 8.0,
+  priceContextEn:
+    'Typical 500g–1kg earthenware or tin pot in Nizwa or Mutrah Souq ranges around 3.500–8.000 OMR depending on saffron & honey grade.',
+  priceContextAr:
+    'السعر المعتاد لعبوة ٥٠٠ جم – ١ كجم في سوق نزوى أو مطرح يتراوح بين ٣.٥٠٠ و ٨.٠٠٠ ر.ع حسب جودة الزعفران والعسل.',
+  recommendedSmeId: 'sme-royal-halwa',
+  recommendedSmeReasonEn: 'Freshly stirred copper-pot halwa with walnut & saffron.',
+  recommendedSmeReasonAr: 'حلوى محضّرة في قدر نحاسي مع الجوز والزعفران.',
+};
 
 function formatOmr(val: number): string {
   return val.toFixed(3);
@@ -40,6 +81,7 @@ export function ScannerTab({
   isOffline,
   onAddSmeToPlan,
   onOpenMarketplaceProduct,
+  onOpenSadeeqtiTab,
 }: ScannerTabProps) {
   const t = UI_COPY[lang].scanner;
   const currency = UI_COPY[lang].currency;
@@ -58,6 +100,7 @@ export function ScannerTab({
   const [result, setResult] = useState<ScanAnalysisResult | null>(() => cachedScan?.result ?? null);
   const [isFromOfflineCache, setIsFromOfflineCache] = useState<boolean>(() => Boolean(cachedScan?.result));
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [remainingScans, setRemainingScans] = useState<number>(() => getRemainingFreeScans());
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -68,7 +111,10 @@ export function ScannerTab({
   };
 
   useEffect(() => {
+    const syncRemaining = () => setRemainingScans(getRemainingFreeScans());
+    window.addEventListener(SAFAR_STATE_EVENT, syncRemaining);
     return () => {
+      window.removeEventListener(SAFAR_STATE_EVENT, syncRemaining);
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
       }
@@ -77,6 +123,10 @@ export function ScannerTab({
 
   const analyzeImageBase64 = async (base64DataUrl: string, mimeType: string) => {
     if (isOffline) return;
+    if (getRemainingFreeScans() <= 0) {
+      setErrorMsg(t.scanLimitReached);
+      return;
+    }
     setLoading(true);
     setErrorMsg(null);
     setResult(null);
@@ -92,7 +142,9 @@ export function ScannerTab({
         previewUrl: base64DataUrl,
         savedAt: new Date().toISOString(),
       });
+      incrementDailyScanUsage();
       incrementScanCount();
+      setRemainingScans(getRemainingFreeScans());
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to analyze image.');
     } finally {
@@ -115,7 +167,7 @@ export function ScannerTab({
   };
 
   const handleStartCamera = async () => {
-    if (isOffline) return;
+    if (isOffline || remainingScans <= 0) return;
     setCameraError(null);
     setErrorMsg(null);
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -153,29 +205,15 @@ export function ScannerTab({
     analyzeImageBase64(dataUrl, 'image/jpeg');
   };
 
-  const handleSampleDemo = async () => {
-    if (isOffline) return;
+  const handleSampleDemo = () => {
     stopCamera();
     setCameraError(null);
-    setLoading(true);
     setErrorMsg(null);
-    setResult(null);
-    setIsFromOfflineCache(false);
+    setLoading(false);
+    setAddedFeedback(false);
+    setIsFromOfflineCache(true);
     setPreviewUrl(SAMPLE_HALWA_URL);
-    try {
-      const imgResp = await fetch(SAMPLE_HALWA_URL);
-      const blob = await imgResp.blob();
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Failed to read sample image.'));
-        reader.readAsDataURL(blob);
-      });
-      await analyzeImageBase64(base64, blob.type || 'image/jpeg');
-    } catch (err) {
-      setLoading(false);
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to load sample product.');
-    }
+    setResult(SAMPLE_ROYAL_HALWA_RESULT);
   };
 
   const matchedSme = result
@@ -209,7 +247,7 @@ export function ScannerTab({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={loading || isOffline}
+            disabled={loading || isOffline || remainingScans <= 0}
             className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Upload className="w-4 h-4" />
@@ -219,7 +257,7 @@ export function ScannerTab({
           <button
             type="button"
             onClick={cameraOpen ? stopCamera : handleStartCamera}
-            disabled={loading || isOffline}
+            disabled={loading || isOffline || remainingScans <= 0}
             className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#1D1B18]/15 bg-white hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:text-[#F4EFE6] text-sm font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Camera className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9]" />
@@ -229,13 +267,28 @@ export function ScannerTab({
           <button
             type="button"
             onClick={handleSampleDemo}
-            disabled={loading || isOffline}
+            disabled={loading}
             className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#B56E37]/35 bg-[#B56E37]/10 hover:bg-[#B56E37]/20 text-[#8B4E20] dark:border-[#E4B887]/35 dark:bg-[#B56E37]/20 dark:hover:bg-[#B56E37]/30 dark:text-[#E4B887] text-sm font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <Sparkles className="w-4 h-4" />
             <span>{t.demoBtn}</span>
           </button>
         </div>
+      </div>
+
+      {/* Daily Free Scan Quota Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#5C554C] dark:text-[#BDB4A6]">
+        <span>
+          {t.remainingScansLabel}:{' '}
+          <strong className="font-mono text-[#0E4D52] dark:text-[#5DC2C9]">
+            {remainingScans}/{DAILY_FREE_SCAN_LIMIT}
+          </strong>
+        </span>
+        {remainingScans === 0 && (
+          <span className="font-medium text-[#8B4E20] dark:text-[#E4B887]">
+            {t.scanLimitReached}
+          </span>
+        )}
       </div>
 
       {isOffline && (
@@ -338,7 +391,7 @@ export function ScannerTab({
           {errorMsg && !loading && (
             <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-red-300 dark:border-red-700/60 p-5 space-y-3">
               <div className="flex items-center gap-2 text-red-700 dark:text-red-300 font-semibold text-sm">
-                <AlertTriangle className="w-4 h-4" />
+                <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{errorMsg}</span>
               </div>
               <button
@@ -346,8 +399,8 @@ export function ScannerTab({
                 onClick={handleSampleDemo}
                 className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-sm font-medium cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4" />
-                <span>{t.demoBtn}</span>
+                <Sparkles className="w-4 h-4" />
+                <span>{t.fallbackDemoBtn}</span>
               </button>
             </div>
           )}
@@ -367,9 +420,8 @@ export function ScannerTab({
               <div className="pt-1">
                 <button
                   type="button"
-                  disabled={isOffline}
                   onClick={handleSampleDemo}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-sm font-medium transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>{t.demoBtn}</span>
@@ -534,6 +586,11 @@ export function ScannerTab({
                   </div>
                 </div>
               )}
+
+              {/* Guide Disclaimer under every result */}
+              <div className="pt-3 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 text-xs font-medium text-[#5C554C] dark:text-[#BDB4A6]">
+                {t.guideDisclaimer}
+              </div>
             </div>
           )}
         </div>
@@ -546,6 +603,19 @@ export function ScannerTab({
         collapsible
         defaultExpanded={false}
       />
+
+      {onOpenSadeeqtiTab && (
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            onClick={onOpenSadeeqtiTab}
+            className="min-h-[38px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9] hover:underline cursor-pointer"
+          >
+            <Compass className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.askSadeeqtiBtn}</span>
+          </button>
+        </div>
+      )}
     </section>
   );
 }

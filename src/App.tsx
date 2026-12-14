@@ -52,6 +52,14 @@ import {
 import { OfflineCheatSheetModal } from './components/OfflineCheatSheetPanel';
 import { SafarPlusModal } from './components/SafarPlusModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { AboutSafetyModal } from './components/AboutSafetyModal';
+
+const TAB_BANNER_CROP: Record<Exclude<TabId, 'home'>, string> = {
+  scanner: 'object-[center_20%]',
+  planner: 'object-[center_45%]',
+  radar: 'object-[center_70%]',
+  marketplace: 'object-[center_85%]',
+};
 
 export default function App() {
   const [lang, setLang] = useState<Language>('en');
@@ -62,6 +70,7 @@ export default function App() {
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [dashboardSection, setDashboardSection] = useState<DashboardSection>('overview');
   const [safarPlusOpen, setSafarPlusOpen] = useState(false);
+  const [aboutModalOpen, setAboutModalOpen] = useState(false);
   const [membershipTier, setMembershipTier] = useState<MembershipTier>(() =>
     readMembershipTier()
   );
@@ -452,42 +461,26 @@ export default function App() {
           </div>
         )}
 
-        {/* Luxury Omani Heritage & Desert Hero Banner (shown on tool tabs; HomeTab renders its own full hero) */}
+        {/* Slimmer Inner-Tab Heritage Banner (full hero + stats appear on Home only) */}
         {activeTab !== 'home' && (
           <section className="relative rounded-2xl overflow-hidden border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 bg-[#0D2326]">
-            <div className="min-h-[155px] sm:min-h-[195px] lg:min-h-[255px] w-full relative flex items-end">
+            <div className="min-h-[120px] sm:min-h-[145px] lg:min-h-[175px] w-full relative flex items-end">
               <ImageWithFallback
                 src={HERO_BANNER_URL}
                 alt="Jebel Akhdar terraced mountains and Omani sandstone fort at golden hour"
-                className="absolute inset-0 w-full h-full object-cover object-center"
+                className={`absolute inset-0 w-full h-full object-cover ${TAB_BANNER_CROP[activeTab]}`}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#091A1C]/92 via-[#091A1C]/55 to-[#091A1C]/20" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#091A1C]/92 via-[#091A1C]/58 to-[#091A1C]/20" />
 
-              <div className="relative z-10 w-full px-4 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-7 flex flex-col lg:flex-row lg:items-end justify-between gap-3 sm:gap-4">
-                <div className="max-w-2xl space-y-1.5 sm:space-y-2">
+              <div className="relative z-10 w-full px-4 py-3.5 sm:px-6 sm:py-5 lg:px-8 lg:py-6">
+                <div className="max-w-2xl space-y-1 sm:space-y-1.5">
                   <div className="text-[11px] sm:text-xs font-medium text-[#E4B887]">{t.heroKicker}</div>
-                  <h1 className="font-display-serif text-xl sm:text-2xl lg:text-4xl font-semibold text-white leading-tight [text-wrap:balance]">
+                  <h1 className="font-display-serif text-xl sm:text-2xl lg:text-3xl font-semibold text-white leading-tight [text-wrap:balance]">
                     {t.tabBanners[activeTab].title}
                   </h1>
                   <p className="text-xs sm:text-sm text-white/85 leading-relaxed max-w-xl">
                     {t.tabBanners[activeTab].subtitle}
                   </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-white/85 shrink-0">
-                  <span>{t.metricZones}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{t.metricArtisans}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{t.metricShade}</span>
-                  {totalOmr > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums text-[#E4B887] font-semibold">
-                        {totalOmr.toFixed(3)} {t.currency}
-                      </span>
-                    </>
-                  )}
                 </div>
               </div>
             </div>
@@ -509,6 +502,7 @@ export default function App() {
             isOffline={isOffline}
             onAddSmeToPlan={handleAddSmeToPlan}
             onOpenMarketplaceProduct={handleOpenMarketplaceProduct}
+            onOpenSadeeqtiTab={() => setActiveTab('planner')}
           />
         )}
         {activeTab === 'planner' && (
@@ -518,6 +512,7 @@ export default function App() {
             membershipTier={membershipTier}
             tripItems={tripItems}
             onAddBookingToPlan={handleAddBookingToPlan}
+            onNavigateTab={setActiveTab}
           />
         )}
         {activeTab === 'radar' && <WadiRadarTab lang={lang} isOffline={isOffline} />}
@@ -534,20 +529,31 @@ export default function App() {
           />
         )}
 
-        {/* Subtle Footer Strip with Floating Feedback Pill */}
-        <footer className="pt-2 pb-4 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/10 flex flex-wrap items-center justify-between gap-3">
+        {/* Footer Strip with Tagline, About & Safety Modal Trigger, and Feedback Pill */}
+        <footer className="pt-3 pb-5 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/10 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-[#6B6257] dark:text-[#A49B8D]">
-            {t.brandName} · {t.heroKicker}
+            {t.footerTagline}
           </p>
 
-          <button
-            type="button"
-            onClick={() => openDashboard('feedback')}
-            className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#0E4D52]/25 dark:border-[#5DC2C9]/30 bg-[#FBF9F5] hover:bg-[#EFE9DF] dark:bg-[#151C1E] dark:hover:bg-[#1D2629] text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9] shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Star className="w-3.5 h-3.5 fill-[#B56E37] text-[#B56E37] dark:fill-[#E4B887] dark:text-[#E4B887]" />
-            <span>{t.feedbackPill}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAboutModalOpen(true)}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] dark:bg-[#151C1E] dark:hover:bg-[#1D2629] text-xs font-medium text-[#1D1B18] dark:text-[#F4EFE6] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ShieldAlert className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
+              <span>{t.aboutSafetyLink}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openDashboard('feedback')}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#0E4D52]/25 dark:border-[#5DC2C9]/30 bg-[#FBF9F5] hover:bg-[#EFE9DF] dark:bg-[#151C1E] dark:hover:bg-[#1D2629] text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9] shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Star className="w-3.5 h-3.5 fill-[#B56E37] text-[#B56E37] dark:fill-[#E4B887] dark:text-[#E4B887]" />
+              <span>{t.feedbackPill}</span>
+            </button>
+          </div>
         </footer>
       </main>
 
@@ -605,7 +611,7 @@ export default function App() {
         onClose={() => setPhrasebookModalOpen(false)}
       />
 
-      {/* Safar Plus Membership & Perks Modal */}
+      {/* Safar Plus Membership & Pilot Waitlist Modal */}
       <SafarPlusModal
         open={safarPlusOpen}
         lang={lang}
@@ -614,6 +620,13 @@ export default function App() {
         onNavigateTab={(tab) => setActiveTab(tab)}
         onOpenManageSubscription={() => openDashboard('subscription')}
         onClose={() => setSafarPlusOpen(false)}
+      />
+
+      {/* About & Safety Disclaimer + Data Sources + Privacy Modal */}
+      <AboutSafetyModal
+        open={aboutModalOpen}
+        lang={lang}
+        onClose={() => setAboutModalOpen(false)}
       />
     </div>
   );

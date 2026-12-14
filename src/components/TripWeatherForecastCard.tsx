@@ -73,6 +73,11 @@ export function TripWeatherForecastCard({
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hasLiveForecast, setHasLiveForecast] = useState(false);
+  const [lastUpdatedIso, setLastUpdatedIso] = useState<string | null>(() => {
+    const existing = Object.values(readCachedTripForecast())[0];
+    return existing?.updatedAt ?? null;
+  });
 
   const fetchForecasts = useCallback(
     async (forceRefresh = false) => {
@@ -83,6 +88,7 @@ export function TripWeatherForecastCard({
         const cityIds = cityIdsKey.split(',').filter(Boolean);
         const data = await fetchTripForecast3Day(cityIds, forceRefresh);
         const list = data.forecasts;
+        const ts = data.fetchedAt ?? new Date().toISOString();
         setForecastByCity((prev) => {
           const next = { ...prev };
           list.forEach((item) => {
@@ -91,7 +97,10 @@ export function TripWeatherForecastCard({
           saveTripForecastCache(next);
           return next;
         });
+        setHasLiveForecast(Boolean(data.liveLoaded && !data.cached));
+        setLastUpdatedIso(ts);
       } catch (err) {
+        setHasLiveForecast(false);
         setError(err instanceof Error ? err.message : 'Unable to reach Open-Meteo.');
       } finally {
         setLoading(false);
@@ -106,6 +115,7 @@ export function TripWeatherForecastCard({
     } else {
       setLoading(false);
       setError(null);
+      setHasLiveForecast(false);
     }
   }, [fetchForecasts, isOffline]);
 
@@ -130,9 +140,18 @@ export function TripWeatherForecastCard({
             {isAr ? 'توقعات طقس الرحلة (٣ أيام)' : 'Trip Weather Forecast'}
           </h3>
           <span className="px-2 py-0.5 rounded bg-[#0E4D52]/10 text-[#0E4D52] dark:bg-[#146B72]/30 dark:text-[#5DC2C9] text-[10px] font-semibold">
-            {isAr ? 'Open-Meteo مباشر' : '3-Day Open-Meteo'}
+            {isAr ? 'بيانات Open-Meteo (٣ أيام)' : '3-Day Open-Meteo'}
           </span>
-          {isOffline && (
+          {lastUpdatedIso && (
+            <span className="font-mono tabular-nums text-[10px] text-[#5C554C] dark:text-[#BDB4A6]">
+              {isAr ? 'آخر تحديث:' : 'Last updated:'}{' '}
+              {new Date(lastUpdatedIso).toLocaleTimeString(isAr ? 'ar-OM' : 'en-GB', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </span>
+          )}
+          {(isOffline || !hasLiveForecast) && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200 text-[10px] font-semibold">
               <WifiOff className="w-3 h-3" />
               <span>{isAr ? 'محفوظ أوفلاين' : 'Cached'}</span>
@@ -164,16 +183,22 @@ export function TripWeatherForecastCard({
 
       {!collapsed && (
         <>
-          {error && !isOffline && (
-            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/50 text-xs text-red-700 dark:text-red-300">
-              <span>{error}</span>
-              <button
-                type="button"
-                onClick={() => fetchForecasts(true)}
-                className="underline font-semibold whitespace-nowrap cursor-pointer"
-              >
-                {isAr ? 'إعادة المحاولة' : 'Retry'}
-              </button>
+          {(error || isOffline || (!hasLiveForecast && !loading)) && (
+            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-900 dark:text-amber-200">
+              <span>
+                {isAr
+                  ? 'بيانات الطقس المباشرة غير متوفرة حالياً. لا تعتمد عليها وحدها وتحقق من التنبيهات الرسمية.'
+                  : 'Live weather unavailable. Do not rely on this. Check official warnings.'}
+              </span>
+              {!isOffline && (
+                <button
+                  type="button"
+                  onClick={() => fetchForecasts(true)}
+                  className="underline font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  {isAr ? 'إعادة المحاولة' : 'Retry'}
+                </button>
+              )}
             </div>
           )}
 

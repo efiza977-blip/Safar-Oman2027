@@ -36,10 +36,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Safar Oman — Heritage & Desert Companion',
+          name: 'Safar Oman · Your local friend in Oman',
           short_name: 'Safar Oman',
           description:
-            'Explore Oman with AI Baqala & Craft scanning, heat-aware OMR itinerary planning, live Open-Meteo wadi safety radar, and curated Jebel Akhdar SME crafts.',
+            'Plan safer trips: 4x4 route warnings, flash-flood alerts and Arabic label translation, even offline.',
           theme_color: '#0E4D52',
           background_color: '#F6F2EA',
           display: 'standalone',
@@ -144,10 +144,10 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /^https:\/\/[a-c]\.basemaps\.cartocdn\.com\/.*/i,
+              urlPattern: /^https:\/\/tile\.openstreetmap\.org\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'safar-oman-map-tiles-v1',
+                cacheName: 'safar-oman-osm-tiles-v1',
                 expiration: {
                   maxEntries: 250,
                   maxAgeSeconds: 60 * 60 * 24 * 30,

@@ -253,9 +253,46 @@ export interface AppFeedbackEntry {
   rating: number;
   category: AppFeedbackCategory;
   tags: string[];
+  confusingNote?: string;
+  wouldUseOnTrip?: 'yes' | 'maybe' | 'no';
   comment: string;
   createdAt: string;
   synced: boolean;
+}
+
+export interface PilotWaitlistEntry {
+  id: string;
+  name: string;
+  contact: string;
+  tripTiming: string;
+  note?: string;
+  createdAt: string;
+  synced: boolean;
+}
+
+export interface DailyScanUsage {
+  dateKey: string;
+  count: number;
+}
+
+export interface DailyChatUsage {
+  dateKey: string;
+  count: number;
+}
+
+export interface HeritageStampEntry {
+  stopId: string;
+  packId: string;
+  stampTitleEn: string;
+  stampTitleAr: string;
+  points: number;
+  method: 'gps' | 'manual';
+  unlockedAt: string;
+}
+
+export interface OfflineStoryPackRecord {
+  packId: string;
+  savedAt: string;
 }
 
 export interface SpotReviewEntry {

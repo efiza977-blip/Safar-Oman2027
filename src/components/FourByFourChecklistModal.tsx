@@ -84,7 +84,7 @@ export const FOUR_BY_FOUR_CHECKLIST_ITEMS: ChecklistGearItem[] = [
     icon: Droplets,
     titleEn: '4L Water / Person, First-Aid & Offline GPX Loaded',
     titleAr: '٤ لتر ماء/شخص، حقيبة إسعاف وخرائط GPX',
-    detailEn: 'Covers zero-signal canyons and heatwaves; dial 9999 (ROP/PACDA) in any mountain emergency.',
+    detailEn: 'Helpful in low-signal canyons and heatwaves; dial 9999 (needs mobile signal) in any mountain emergency.',
     detailAr: 'لضمان الأمان في المناطق المنقطعة التغطية؛ طوارئ شرطة عُمان السلطانية 9999.',
     critical: true,
   },

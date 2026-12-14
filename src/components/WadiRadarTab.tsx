@@ -96,6 +96,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
   const [selectedRegionId, setSelectedRegionId] = useState<OmanRegionId>('muscat');
   const [selectedCityId, setSelectedCityId] = useState<string>('mabela');
   const [pinnedCityIds, setPinnedCityIds] = useState<string[]>([]);
+  const [watchlistHintOpen, setWatchlistHintOpen] = useState(false);
   const [placeSearchQuery, setPlaceSearchQuery] = useState('');
   const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
@@ -103,6 +104,8 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
   const [weatherById, setWeatherById] = useState<Record<string, WeatherZone>>(() =>
     readCachedWeather()
   );
+  const [hasLiveWeather, setHasLiveWeather] = useState(false);
+  const [lastUpdatedIso, setLastUpdatedIso] = useState<string | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
 
@@ -128,6 +131,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
   useEffect(() => {
     if (isOffline) {
       setGeofenceExpanded(true);
+      setHasLiveWeather(false);
       setWeatherError(null);
       setWeatherLoading(false);
     }
@@ -150,12 +154,17 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
 
   const fetchWeatherForIds = useCallback(
     async (ids: string[], forceRefresh = false) => {
-      if (ids.length === 0 || isOffline) return;
+      if (ids.length === 0 || isOffline) {
+        if (isOffline) setHasLiveWeather(false);
+        return;
+      }
       setWeatherLoading(true);
       setWeatherError(null);
       try {
         const data = await fetchLiveOmanWeather(ids, forceRefresh);
         const fetched = data.zones;
+        setHasLiveWeather(Boolean(data.liveLoaded));
+        setLastUpdatedIso(data.fetchedAt || fetched[0]?.updatedAt || new Date().toISOString());
         setWeatherById((prev) => {
           const next = { ...prev };
           fetched.forEach((z) => {
@@ -165,6 +174,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
           return next;
         });
       } catch (err) {
+        setHasLiveWeather(false);
         setWeatherError(err instanceof Error ? err.message : 'Unable to reach Open-Meteo.');
       } finally {
         setWeatherLoading(false);
@@ -261,9 +271,9 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
   const activeWeather = weatherById[selectedCityId];
   const isPinned = pinnedCityIds.includes(selectedCityId);
   const activeEmergency = PACDA_EMERGENCY_BY_REGION[safetyRegionId];
-  const currentRegionEmergency = PACDA_EMERGENCY_BY_REGION[selectedRegionId];
   const safetyRegionObj =
     OMAN_REGIONS.find((r) => r.id === safetyRegionId) ?? OMAN_REGIONS[0];
+  const weatherIsFresh = hasLiveWeather && !isOffline && !weatherError;
 
   // Geofence filtering (from localStorage-cached cultural etiquette rules)
   const filteredGeofences = useMemo(
@@ -472,16 +482,6 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
               </span>
             </a>
 
-            <a
-              href={`tel:${currentRegionEmergency.regionalDispatch.replace(/\s+/g, '')}`}
-              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-red-700/35 bg-white hover:bg-red-100/60 text-red-900 dark:border-red-600/50 dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:text-red-200 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-            >
-              <LifeBuoy className="w-4 h-4" />
-              <span className="font-mono tabular-nums">
-                PACDA: {currentRegionEmergency.regionalDispatch}
-              </span>
-            </a>
-
             <button
               type="button"
               onClick={handleOpenSafetySupport}
@@ -503,13 +503,19 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
           </div>
         </div>
       </div>
+      <p className="text-xs font-medium text-[#5C554C] dark:text-[#BDB4A6] px-1">
+        {t.ropDisclaimer}
+      </p>
 
-      {/* Interactive Oman Wadi & Weather Alert Map (Leaflet + Offline Oman Vector Base) */}
+      {/* Interactive Oman Wadi & Weather Alert Map (OpenStreetMap + Offline Vector Fallback) */}
       <WadiInteractiveMap
         lang={lang}
         isOffline={isOffline}
         selectedCityId={selectedCityId}
         weatherById={weatherById}
+        hasLiveWeather={hasLiveWeather}
+        weatherError={weatherError}
+        weatherLastUpdatedIso={lastUpdatedIso ?? activeWeather?.updatedAt ?? null}
         onSelectCity={(regionId, cityId) => {
           setSelectedRegionId(regionId);
           setSafetyRegionId(regionId);
@@ -713,7 +719,15 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
                   <span className="font-mono tabular-nums">
                     {activeWeather.latitude.toFixed(3)}, {activeWeather.longitude.toFixed(3)}
                   </span>
-                  {isOffline && (
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">
+                    {t.lastUpdatedLabel}:{' '}
+                    {new Date(lastUpdatedIso ?? activeWeather.updatedAt).toLocaleString(
+                      isAr ? 'ar-OM' : 'en-GB',
+                      { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
+                    )}
+                  </span>
+                  {!weatherIsFresh && (
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="text-amber-800 dark:text-amber-300 font-medium">
@@ -750,6 +764,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
                 <button
                   type="button"
                   onClick={() => handleTogglePinCity(activeWeather.id)}
+                  title={t.watchlistHint}
                   className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     isPinned
                       ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
@@ -815,24 +830,38 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
               </div>
             </div>
 
+            {!weatherIsFresh && (
+              <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-700/60 text-xs text-amber-950 dark:text-amber-100">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-800 dark:text-amber-300 mt-0.5" />
+                <span>{t.map.liveWeatherUnavailable}</span>
+              </div>
+            )}
+
             {/* Safety & Flood Status + Quick Regional Support Link */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-medium shrink-0 ${
-                  activeWeather.floodRisk === 'high'
-                    ? 'text-red-800 bg-red-50 border-red-200 dark:text-red-200 dark:bg-red-950/50 dark:border-red-700/60'
-                    : activeWeather.floodRisk === 'moderate'
-                      ? 'text-[#8B4E20] bg-[#B56E37]/10 border-[#B56E37]/30 dark:text-[#E4B887] dark:bg-[#B56E37]/20 dark:border-[#E4B887]/40'
-                      : 'text-[#0E4D52] bg-[#0E4D52]/8 border-[#0E4D52]/20 dark:text-[#5DC2C9] dark:bg-[#146B72]/20 dark:border-[#5DC2C9]/30'
-                }`}
-              >
-                {activeWeather.floodRisk === 'low' ? (
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                ) : (
-                  <ShieldAlert className="w-4 h-4 shrink-0" />
-                )}
-                <span>{t.floodRiskLabels[activeWeather.floodRisk]}</span>
-              </div>
+              {weatherIsFresh ? (
+                <div
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-medium shrink-0 ${
+                    activeWeather.floodRisk === 'high'
+                      ? 'text-red-800 bg-red-50 border-red-200 dark:text-red-200 dark:bg-red-950/50 dark:border-red-700/60'
+                      : activeWeather.floodRisk === 'moderate'
+                        ? 'text-[#8B4E20] bg-[#B56E37]/10 border-[#B56E37]/30 dark:text-[#E4B887] dark:bg-[#B56E37]/20 dark:border-[#E4B887]/40'
+                        : 'text-[#0E4D52] bg-[#0E4D52]/8 border-[#0E4D52]/20 dark:text-[#5DC2C9] dark:bg-[#146B72]/20 dark:border-[#5DC2C9]/30'
+                  }`}
+                >
+                  {activeWeather.floodRisk === 'low' ? (
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{t.floodRiskLabels[activeWeather.floodRisk]}</span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-medium shrink-0 text-amber-900 bg-amber-50 border-amber-300 dark:text-amber-200 dark:bg-amber-950/50 dark:border-amber-700/60">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{t.map.liveWeatherUnavailable}</span>
+                </div>
+              )}
 
               <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed flex-1">
                 {isAr ? activeWeather.safetyAdviceAr : activeWeather.safetyAdviceEn}
@@ -841,7 +870,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
               <button
                 type="button"
                 onClick={handleOpenSafetySupport}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-700/30 text-red-800 hover:bg-red-50 dark:border-red-600/50 dark:text-red-200 dark:hover:bg-red-950/50 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-700/30 text-red-800 hover:bg-red-50 dark:border-red-600/50 dark:text-red-200 dark:hover:bg-red-950/50 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <PhoneCall className="w-3.5 h-3.5" />
                 <span>{t.safetySupportBtn}</span>
@@ -908,7 +937,20 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
             </div>
           </div>
         ) : (
-          <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">{t.watchlistHint}</p>
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => setWatchlistHintOpen((prev) => !prev)}
+              aria-expanded={watchlistHintOpen}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#0E4D52] dark:text-[#5DC2C9] hover:underline cursor-pointer"
+            >
+              <span>{t.learnMoreLabel}</span>
+              {watchlistHintOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            {watchlistHintOpen && (
+              <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">{t.watchlistHint}</p>
+            )}
+          </div>
         )}
       </div>
 
@@ -1048,8 +1090,11 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
           <div className="p-5 sm:p-6 rounded-2xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <div className="text-xs font-medium text-[#0E4D52] dark:text-[#5DC2C9]">
-                  {t.daysFull[selectedDay]} · {t.routePathLabel}
+                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#0E4D52] dark:text-[#5DC2C9]">
+                  <span>{t.daysFull[selectedDay]} · {t.routePathLabel}</span>
+                  <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300/80 text-amber-900 dark:bg-amber-950/50 dark:border-amber-700/60 dark:text-amber-200 text-[11px] font-semibold">
+                    {t.typicalPatternsNote}
+                  </span>
                 </div>
                 <h4 className="font-display-serif text-xl sm:text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
                   {isAr ? trafficResult.routeLabelAr : trafficResult.routeLabelEn}
@@ -1057,7 +1102,10 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
                 <div className="text-xs text-[#5C554C] dark:text-[#BDB4A6] flex flex-wrap items-center gap-2">
                   <span>{isAr ? trafficResult.corridorNoteAr : trafficResult.corridorNoteEn}</span>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">{trafficResult.distanceKm} km</span>
+                  <span className="font-mono tabular-nums">~{trafficResult.distanceKm} km</span>
+                  <span className="text-[11px] text-[#8B4E20] dark:text-[#E4B887]">
+                    ({t.map.approxDistanceNote})
+                  </span>
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1">
                     <Car className="w-3.5 h-3.5" />
@@ -1319,54 +1367,16 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
                   <div className="text-xs font-semibold text-red-900 dark:text-red-200">
                     {t.universalEmergencyLabel}
                   </div>
+                  <div className="text-xs text-[#5C554C] dark:text-[#BDB4A6] mt-0.5">
+                    {isAr ? activeEmergency.stationNameAr : activeEmergency.stationNameEn}
+                  </div>
                   <div className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-red-700 dark:text-red-300 mt-0.5">
                     {activeEmergency.universalEmergency}
                   </div>
                 </div>
                 <a
                   href={`tel:${activeEmergency.universalEmergency}`}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-                >
-                  <PhoneCall className="w-3.5 h-3.5" />
-                  <span>{t.tapToCall}</span>
-                </a>
-              </div>
-
-              {/* PACDA Operations Center */}
-              <div className="p-3.5 sm:p-4 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                    {t.cdaaHotlineLabel}
-                  </div>
-                  <div className="font-mono tabular-nums text-base sm:text-lg font-semibold text-[#1D1B18] dark:text-[#F4EFE6] mt-0.5">
-                    {activeEmergency.cdaaHotline}
-                  </div>
-                </div>
-                <a
-                  href={`tel:${activeEmergency.cdaaHotline.replace(/\s+/g, '')}`}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0E4D52] text-[#0E4D52] hover:bg-[#0E4D52]/8 dark:border-[#5DC2C9] dark:text-[#5DC2C9] dark:hover:bg-[#5DC2C9]/10 text-xs font-semibold whitespace-nowrap shrink-0"
-                >
-                  <PhoneCall className="w-3.5 h-3.5" />
-                  <span>{t.tapToCall}</span>
-                </a>
-              </div>
-
-              {/* Regional Dispatch */}
-              <div className="p-3.5 sm:p-4 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                    {t.regionalDispatchLabel}
-                  </div>
-                  <div className="text-xs text-[#5C554C] dark:text-[#BDB4A6] truncate mt-0.5">
-                    {isAr ? activeEmergency.stationNameAr : activeEmergency.stationNameEn}
-                  </div>
-                  <div className="font-mono tabular-nums text-base sm:text-lg font-semibold text-[#1D1B18] dark:text-[#F4EFE6] mt-0.5">
-                    {activeEmergency.regionalDispatch}
-                  </div>
-                </div>
-                <a
-                  href={`tel:${activeEmergency.regionalDispatch.replace(/\s+/g, '')}`}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0E4D52] text-[#0E4D52] hover:bg-[#0E4D52]/8 dark:border-[#5DC2C9] dark:text-[#5DC2C9] dark:hover:bg-[#5DC2C9]/10 text-xs font-semibold whitespace-nowrap shrink-0"
+                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
                 >
                   <PhoneCall className="w-3.5 h-3.5" />
                   <span>{t.tapToCall}</span>
@@ -1375,6 +1385,10 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
 
               <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed bg-[#F6F2EA] dark:bg-[#1B2326] p-3 rounded-xl">
                 {isAr ? activeEmergency.guidanceAr : activeEmergency.guidanceEn}
+              </p>
+
+              <p className="text-xs font-medium text-[#5C554C] dark:text-[#BDB4A6]">
+                {t.ropDisclaimer}
               </p>
             </div>
 

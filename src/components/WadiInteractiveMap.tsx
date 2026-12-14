@@ -24,12 +24,15 @@ interface WadiInteractiveMapProps {
   isOffline: boolean;
   selectedCityId: string;
   weatherById: Record<string, WeatherZone>;
+  hasLiveWeather: boolean;
+  weatherError: string | null;
+  weatherLastUpdatedIso: string | null;
   onSelectCity: (regionId: OmanRegionId, cityId: string) => void;
 }
 
 type MapFilterMode = 'all' | 'alerts' | 'wadis' | 'weather';
 
-// Accurate simplified Oman mainland + Musandam vector polygons for 100% offline-ready rendering
+// Simplified Oman mainland + Musandam vector polygons for offline vector & tileerror fallback rendering
 const OMAN_MAINLAND_POLYGON: [number, number][] = [
   [24.3, 56.45],
   [24.75, 56.47],
@@ -128,7 +131,8 @@ function createWadiPopupElement(
   segment: OfflineMapSegment,
   isAr: boolean,
   onDownload: () => void,
-  downloadLabel: string
+  downloadLabel: string,
+  approxDistanceNote: string
 ): HTMLElement {
   const entry = segment.waypoints[0];
   const root = document.createElement('div');
@@ -157,8 +161,14 @@ function createWadiPopupElement(
   coordLine.style.fontFamily = 'var(--font-mono)';
   coordLine.style.fontSize = '11px';
   coordLine.style.opacity = '0.8';
-  coordLine.textContent = `${entry.lat.toFixed(4)}, ${entry.lng.toFixed(4)} · ${segment.distanceKm} km`;
+  coordLine.textContent = `${entry.lat.toFixed(4)}, ${entry.lng.toFixed(4)} · ~${segment.distanceKm} km`;
   root.appendChild(coordLine);
+
+  const approxLine = document.createElement('div');
+  approxLine.style.fontSize = '10px';
+  approxLine.style.opacity = '0.75';
+  approxLine.textContent = approxDistanceNote;
+  root.appendChild(approxLine);
 
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -186,6 +196,9 @@ export function WadiInteractiveMap({
   isOffline,
   selectedCityId,
   weatherById,
+  hasLiveWeather,
+  weatherError,
+  weatherLastUpdatedIso,
   onSelectCity,
 }: WadiInteractiveMapProps) {
   const isAr = lang === 'ar';
@@ -193,6 +206,7 @@ export function WadiInteractiveMap({
 
   const [filterMode, setFilterMode] = useState<MapFilterMode>('all');
   const [activeWadiId, setActiveWadiId] = useState<string | null>(OFFLINE_MAP_SEGMENTS[8]?.id ?? null);
+  const [tileLoadError, setTileLoadError] = useState(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -226,8 +240,9 @@ export function WadiInteractiveMap({
       minZoom: 5,
       maxZoom: 15,
       zoomControl: true,
-      attributionControl: false,
+      attributionControl: true,
     });
+    map.attributionControl.setPrefix('');
 
     const offlineVectorGroup = L.layerGroup().addTo(map);
     const pinsGroup = L.layerGroup().addTo(map);
@@ -289,7 +304,7 @@ export function WadiInteractiveMap({
     };
   }, []);
 
-  // Toggle live OpenStreetMap / Carto tiles vs strictly zero-network Offline Oman Vector base
+  // Toggle live OpenStreetMap tiles vs zero-network Offline Oman Vector base with clean tileerror fallback
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
@@ -299,18 +314,40 @@ export function WadiInteractiveMap({
       tileLayerRef.current = null;
     }
 
-    if (!isOffline) {
-      const tileLayer = L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-        {
-          subdomains: 'abcd',
-          maxZoom: 18,
-          crossOrigin: true,
-        }
-      );
-      tileLayer.addTo(map);
-      tileLayerRef.current = tileLayer;
+    if (isOffline) {
+      setTileLoadError(false);
+      return;
     }
+
+    setTileLoadError(false);
+    let consecutiveTileErrors = 0;
+
+    const tileLayer = L.tileLayer(
+      'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      {
+        maxZoom: 18,
+        crossOrigin: true,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
+      }
+    );
+
+    tileLayer.on('tileload', () => {
+      consecutiveTileErrors = 0;
+      setTileLoadError(false);
+    });
+
+    tileLayer.on('tileerror', () => {
+      consecutiveTileErrors += 1;
+      if (consecutiveTileErrors >= 3) {
+        setTileLoadError(true);
+        if (tileLayerRef.current && map.hasLayer(tileLayerRef.current)) {
+          map.removeLayer(tileLayerRef.current);
+        }
+      }
+    });
+
+    tileLayer.addTo(map);
+    tileLayerRef.current = tileLayer;
   }, [isOffline]);
 
   // Render Weather Alert Pins & Popular Wadi Entry Point Pins
@@ -428,7 +465,8 @@ export function WadiInteractiveMap({
             segment,
             isAr,
             () => downloadGpxSegment(segment, lang),
-            t.downloadGpxAction
+            t.downloadGpxAction,
+            t.approxDistanceNote
           )
         );
         wadiMarker.on('click', () => {
@@ -446,6 +484,7 @@ export function WadiInteractiveMap({
     onSelectCity,
     t.downloadGpxAction,
     t.elevationUnit,
+    t.approxDistanceNote,
   ]);
 
   const handleResetOmanView = () => {
@@ -534,36 +573,51 @@ export function WadiInteractiveMap({
       </div>
 
       {/* Active Weather Alert Quick-Jump Strip */}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="inline-flex items-center gap-1.5 font-semibold text-[#8B4E20] dark:text-[#E4B887]">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-          <span>{t.activeAlertsPrefix}</span>
-        </span>
-        {activeAlertZones.length === 0 ? (
-          <span className="text-[#5C554C] dark:text-[#BDB4A6]">{t.noActiveAlerts}</span>
-        ) : (
-          activeAlertZones.map((zone) => (
-            <button
-              key={zone.id}
-              type="button"
-              onClick={() => {
-                onSelectCity(zone.regionId, zone.id);
-                mapInstanceRef.current?.setView([zone.latitude, zone.longitude], 10, {
-                  animate: true,
-                });
-              }}
-              className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                zone.floodRisk === 'high'
-                  ? 'bg-red-50 border-red-300 text-red-900 dark:bg-red-950/50 dark:border-red-700/60 dark:text-red-200'
-                  : 'bg-amber-50 border-amber-300 text-amber-950 dark:bg-amber-950/50 dark:border-amber-700/60 dark:text-amber-200'
-              }`}
-            >
-              <span>{isAr ? zone.nameAr : zone.nameEn}</span>
-              <span className="font-mono tabular-nums">
-                {zone.temperatureC.toFixed(0)}°C · {zone.precipitationProbMax}%
-              </span>
-            </button>
-          ))
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#8B4E20] dark:text-[#E4B887]">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.activeAlertsPrefix}</span>
+          </span>
+          {!hasLiveWeather || isOffline || Boolean(weatherError) ? (
+            <span className="font-medium text-amber-800 dark:text-amber-300">
+              {t.liveWeatherUnavailable}
+            </span>
+          ) : activeAlertZones.length === 0 ? (
+            <span className="text-[#5C554C] dark:text-[#BDB4A6]">{t.noActiveAlerts}</span>
+          ) : (
+            activeAlertZones.map((zone) => (
+              <button
+                key={zone.id}
+                type="button"
+                onClick={() => {
+                  onSelectCity(zone.regionId, zone.id);
+                  mapInstanceRef.current?.setView([zone.latitude, zone.longitude], 10, {
+                    animate: true,
+                  });
+                }}
+                className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  zone.floodRisk === 'high'
+                    ? 'bg-red-50 border-red-300 text-red-900 dark:bg-red-950/50 dark:border-red-700/60 dark:text-red-200'
+                    : 'bg-amber-50 border-amber-300 text-amber-950 dark:bg-amber-950/50 dark:border-amber-700/60 dark:text-amber-200'
+                }`}
+              >
+                <span>{isAr ? zone.nameAr : zone.nameEn}</span>
+                <span className="font-mono tabular-nums">
+                  {zone.temperatureC.toFixed(0)}°C · {zone.precipitationProbMax}%
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+        {weatherLastUpdatedIso && (
+          <span className="font-mono tabular-nums text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
+            {UI_COPY[lang].radar.lastUpdatedLabel}{' '}
+            {new Date(weatherLastUpdatedIso).toLocaleTimeString(isAr ? 'ar-OM' : 'en-GB', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+          </span>
         )}
       </div>
 
@@ -574,6 +628,12 @@ export function WadiInteractiveMap({
           aria-label={t.title}
           className="safar-leaflet-map w-full h-[270px] sm:h-[310px] lg:h-[420px] z-10"
         />
+        {tileLoadError && !isOffline && (
+          <div className="px-3 py-2 bg-amber-50 dark:bg-amber-950/60 border-t border-amber-200 dark:border-amber-700/50 text-[11px] font-medium text-amber-900 dark:text-amber-200 flex items-center gap-2">
+            <WifiOff className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.tileFallbackNotice}</span>
+          </div>
+        )}
       </div>
 
       {/* Legend + Active Wadi Trailhead Quick Card */}
@@ -604,11 +664,14 @@ export function WadiInteractiveMap({
                 <MapPin className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887] shrink-0" />
                 <span>{isAr ? activeWadiSegment.nameAr : activeWadiSegment.nameEn}</span>
                 <span className="font-mono tabular-nums text-[11px] font-normal text-[#5C554C] dark:text-[#BDB4A6]">
-                  · {activeWadiSegment.distanceKm} km
+                  · ~{activeWadiSegment.distanceKm} km
                 </span>
               </div>
               <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
                 {isAr ? activeWadiSegment.coverageNoteAr : activeWadiSegment.coverageNoteEn}
+              </div>
+              <div className="text-[10px] text-[#8B4E20] dark:text-[#E4B887]">
+                {t.approxDistanceNote}
               </div>
             </div>
 

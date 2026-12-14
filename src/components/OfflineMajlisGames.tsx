@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -25,7 +25,10 @@ import {
 } from '../data/majlisGamesData';
 import { UI_COPY } from '../i18n/translations';
 import {
+  SAFAR_STATE_EVENT,
+  getHeritageHuntPoints,
   getSafarExplorerScore,
+  notifySafarStateChange,
   readMajlisGameScores,
   recordMajlisGameScore,
   type MajlisGameId,
@@ -40,14 +43,14 @@ interface OfflineMajlisGamesProps {
 
 type GameStage = 'MENU' | 'PLAYING' | 'SUMMARY';
 
-const GAME_ORDER: MajlisGameId[] = ['dialect', 'landmark', 'baqala', 'wadi'];
+const GAME_ORDER: MajlisGameId[] = ['wadi', 'dialect', 'landmark', 'baqala'];
 
 export function OfflineMajlisGames({ lang, isOffline }: OfflineMajlisGamesProps) {
   const isAr = lang === 'ar';
   const t = UI_COPY[lang].home.games;
 
   const [stage, setStage] = useState<GameStage>('MENU');
-  const [activeGame, setActiveGame] = useState<MajlisGameId>('dialect');
+  const [activeGame, setActiveGame] = useState<MajlisGameId>('wadi');
   const [questionIdx, setQuestionIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [score, setScore] = useState(0);
@@ -57,6 +60,16 @@ export function OfflineMajlisGames({ lang, isOffline }: OfflineMajlisGamesProps)
   const [scoresRecord, setScoresRecord] = useState<MajlisGameScores>(() =>
     readMajlisGameScores()
   );
+  const [heritagePoints, setHeritagePoints] = useState<number>(() => getHeritageHuntPoints());
+
+  useEffect(() => {
+    const syncScores = () => {
+      setScoresRecord(readMajlisGameScores());
+      setHeritagePoints(getHeritageHuntPoints());
+    };
+    window.addEventListener(SAFAR_STATE_EVENT, syncScores);
+    return () => window.removeEventListener(SAFAR_STATE_EVENT, syncScores);
+  }, []);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -119,7 +132,7 @@ export function OfflineMajlisGames({ lang, isOffline }: OfflineMajlisGamesProps)
   const currentQuestion = questions[questionIdx];
   const totalQuestions = questions.length;
   const explorerScore = getSafarExplorerScore(scoresRecord);
-  const maxExplorerScore = 20;
+  const maxExplorerScore = 20 + Math.max(20, heritagePoints);
 
   const startGame = (gameId: MajlisGameId) => {
     setActiveGame(gameId);
@@ -158,6 +171,7 @@ export function OfflineMajlisGames({ lang, isOffline }: OfflineMajlisGamesProps)
     }
     const updated = recordMajlisGameScore(activeGame, score);
     setScoresRecord(updated);
+    notifySafarStateChange();
     setStage('SUMMARY');
     playTone(783.99, 0.18);
   };
@@ -204,6 +218,13 @@ export function OfflineMajlisGames({ lang, isOffline }: OfflineMajlisGamesProps)
     tone: 'teal' | 'copper';
   }> = [
     {
+      id: 'wadi',
+      copy: t.catalog.wadi,
+      best: scoresRecord.wadiBest,
+      icon: ShieldAlert,
+      tone: 'copper',
+    },
+    {
       id: 'dialect',
       copy: t.catalog.dialect,
       best: scoresRecord.dialectBest,
@@ -223,13 +244,6 @@ export function OfflineMajlisGames({ lang, isOffline }: OfflineMajlisGamesProps)
       best: scoresRecord.baqalaBest,
       icon: Tag,
       tone: 'teal',
-    },
-    {
-      id: 'wadi',
-      copy: t.catalog.wadi,
-      best: scoresRecord.wadiBest,
-      icon: ShieldAlert,
-      tone: 'copper',
     },
   ];
 
@@ -438,6 +452,12 @@ export function OfflineMajlisGames({ lang, isOffline }: OfflineMajlisGamesProps)
               <div className="text-xs font-medium text-[#8B4E20] dark:text-[#E4B887]">
                 {isAr ? currentQuestion.tagAr : currentQuestion.tagEn}
               </div>
+
+              {activeGame === 'baqala' && (
+                <div className="text-[11px] font-medium text-[#5C554C] dark:text-[#BDB4A6]">
+                  {t.baqalaPriceNote}
+                </div>
+              )}
 
               <h3 className="text-base sm:text-xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6] leading-relaxed">
                 {isAr ? currentQuestion.promptAr : currentQuestion.promptEn}

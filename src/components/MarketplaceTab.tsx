@@ -12,7 +12,6 @@ import {
   Store,
   CheckCircle2,
   Send,
-  Sparkles,
   SlidersHorizontal,
   Crown,
 } from 'lucide-react';
@@ -27,7 +26,6 @@ import type {
 import { UI_COPY } from '../i18n/translations';
 import {
   appendSmePartnerApplication,
-  getSmeDiscountRate,
   readCachedSmeCatalog,
   readSmePartnerApplications,
 } from '../utils/offlineStorage';
@@ -51,14 +49,10 @@ function formatOmr(val: number): string {
   return val.toFixed(3);
 }
 
-function getEffectivePrice(priceOmr: number, discountRate: number): number {
-  return Number((priceOmr * (1 - discountRate)).toFixed(3));
-}
-
 function buildArtisanWhatsAppUrl(
   product: SmeProduct,
   lang: Language,
-  effectivePriceOmr: number,
+  priceOmr: number,
   selectedOptionEn?: string,
   selectedOptionAr?: string
 ): string {
@@ -67,8 +61,8 @@ function buildArtisanWhatsAppUrl(
   const optionAr = selectedOptionAr || product.pickupDeliveryOptionsAr[0] || '';
   const message =
     lang === 'ar'
-      ? `مرحباً ${product.artisanAr}، أتواصل معكم عبر سفر عُمان لحجز "${product.nameAr}" (${formatOmr(effectivePriceOmr)} ر.ع) — خيار الاستلام/التوصيل المفضل: ${optionAr}.`
-      : `Salam ${product.artisanEn}, I found "${product.nameEn}" (${formatOmr(effectivePriceOmr)} OMR) on Safar Oman and would like to reserve it (${optionEn}).`;
+      ? `مرحباً ${product.artisanAr}، أتواصل معكم عبر سفر عُمان للاستفسار عن "${product.nameAr}" (${formatOmr(priceOmr)} ر.ع) — الخيار المفضل: ${optionAr}.`
+      : `Salam ${product.artisanEn}, I found "${product.nameEn}" (${formatOmr(priceOmr)} OMR) on Safar Oman and would like to enquire about it (${optionEn}).`;
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
 
@@ -95,7 +89,7 @@ const CRAFT_FILTER_PRODUCT_IDS: Record<
 export function MarketplaceTab({
   lang,
   isOffline = false,
-  membershipTier,
+  membershipTier: _membershipTier,
   wishlistIds,
   onToggleWishlist,
   focusedProductId,
@@ -103,11 +97,8 @@ export function MarketplaceTab({
   onAddSmeToPlan,
 }: MarketplaceTabProps) {
   const t = UI_COPY[lang].marketplace;
-  const plusCopy = UI_COPY[lang].safarPlus;
   const currency = UI_COPY[lang].currency;
   const isAr = lang === 'ar';
-  const discountRate = getSmeDiscountRate(membershipTier);
-  const hasMemberDiscount = discountRate > 0;
 
   const smeCatalog = useMemo(() => readCachedSmeCatalog(), []);
 
@@ -172,7 +163,7 @@ export function MarketplaceTab({
     }, 1800);
   };
 
-  const handlePartnerSubmit = (e: FormEvent) => {
+  const handlePartnerSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmedBiz = businessName.trim();
     const trimmedVillage = villageWilayat.trim();
@@ -186,7 +177,7 @@ export function MarketplaceTab({
     setPartnerError(null);
     setSubmittingPartner(true);
 
-    const entry: SmePartnerApplication = {
+    let entry: SmePartnerApplication = {
       id: `SME-OM-${Math.floor(1000 + Math.random() * 9000)}`,
       businessName: trimmedBiz,
       villageWilayat: trimmedVillage,
@@ -196,8 +187,40 @@ export function MarketplaceTab({
       whatsappNumber: trimmedWa,
       notes: partnerNotes.trim(),
       submittedAt: new Date().toISOString(),
-      synced: !isOffline,
+      synced: false,
     };
+
+    if (!isOffline) {
+      try {
+        const res = await fetch('/api/sme-partner', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            businessName: trimmedBiz,
+            villageWilayat: trimmedVillage,
+            craftCategory,
+            riyadaStatus,
+            listingTier,
+            whatsappNumber: trimmedWa,
+            notes: partnerNotes.trim(),
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            ok?: boolean;
+            application?: { id?: string; submittedAt?: string };
+          };
+          entry = {
+            ...entry,
+            id: data.application?.id || entry.id,
+            submittedAt: data.application?.submittedAt || entry.submittedAt,
+            synced: true,
+          };
+        }
+      } catch {
+        // Fallback to local offline queue
+      }
+    }
 
     const updated = appendSmePartnerApplication(entry);
     setPartnerApplications(updated);
@@ -230,6 +253,9 @@ export function MarketplaceTab({
           >
             {t.title}
           </h2>
+          <p className="text-xs font-medium text-[#8B4E20] dark:text-[#E4B887]">
+            {t.demoDisclaimer}
+          </p>
           <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
             {t.subtitle}
           </p>
@@ -238,22 +264,12 @@ export function MarketplaceTab({
         <button
           type="button"
           onClick={resetPartnerModal}
-          className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#B56E37]/40 bg-[#B56E37]/10 hover:bg-[#B56E37]/18 text-[#8B4E20] dark:border-[#E4B887]/40 dark:bg-[#B56E37]/20 dark:hover:bg-[#B56E37]/30 dark:text-[#E4B887] text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#B56E37]/40 bg-[#B56E37]/10 hover:bg-[#B56E37]/18 text-[#8B4E20] dark:border-[#E4B887]/40 dark:bg-[#B56E37]/20 dark:hover:bg-[#B56E37]/30 dark:text-[#E4B887] text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Store className="w-4 h-4 shrink-0" />
           <span>{t.partnerWithUsBtn}</span>
         </button>
       </div>
-
-      {/* Active Member Discount Banner */}
-      {hasMemberDiscount && (
-        <div className="rounded-xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300 dark:border-emerald-700/50 px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm font-medium text-emerald-950 dark:text-emerald-100">
-          <Sparkles className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887] shrink-0" />
-          <span>
-            {membershipTier === 'family' ? plusCopy.smeBannerFamily : plusCopy.smeBannerPlus}
-          </span>
-        </div>
-      )}
 
       {/* Sticky Category Filter Bar (sticks cleanly below header and un-sticks on short horizontal phones) */}
       <div className="safar-sticky-subbar sticky top-[50px] sm:top-[56px] z-20 -mx-2 px-2 py-2.5 bg-[#F6F2EA]/95 dark:bg-[#0D1112]/95 backdrop-blur-md border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 transition-colors">
@@ -329,11 +345,10 @@ export function MarketplaceTab({
             const optionIdx = getSelectedOptionIndex(product);
             const selectedOptionEn = product.pickupDeliveryOptionsEn[optionIdx] ?? '';
             const selectedOptionAr = product.pickupDeliveryOptionsAr[optionIdx] ?? '';
-            const effectivePrice = getEffectivePrice(product.priceOmr, discountRate);
             const whatsappHref = buildArtisanWhatsAppUrl(
               product,
               lang,
-              effectivePrice,
+              product.priceOmr,
               selectedOptionEn,
               selectedOptionAr
             );
@@ -344,7 +359,7 @@ export function MarketplaceTab({
                 className="group bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5"
               >
                 <div>
-                  {/* Warm Artisan Heritage Photo + Verified Omani SME Badge */}
+                  {/* Sample Product Photo + Sample Listing Badge + Illustrative Image Caption */}
                   <div className="aspect-[4/3] w-full overflow-hidden bg-[#F6F2EA] dark:bg-[#1B2326] relative">
                     <ImageWithFallback
                       src={product.imageUrl}
@@ -352,12 +367,9 @@ export function MarketplaceTab({
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                     <div className="absolute inset-x-0 top-0 p-3 flex items-start justify-between gap-2 bg-gradient-to-b from-black/45 via-black/15 to-transparent">
-                      {product.riyadaVerified && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0E4D52]/92 text-white text-[11px] font-semibold tracking-tight backdrop-blur-xs">
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                          <span>{t.verifiedBadge}</span>
-                        </span>
-                      )}
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0E4D52]/92 text-white text-[11px] font-semibold tracking-tight backdrop-blur-xs">
+                        <span>{t.verifiedBadge}</span>
+                      </span>
 
                       <button
                         type="button"
@@ -377,6 +389,9 @@ export function MarketplaceTab({
                         <span>{isWishlisted ? t.savedWishlistBtn : t.saveWishlistBtn}</span>
                       </button>
                     </div>
+                    <span className="absolute bottom-2 start-2 px-2 py-0.5 rounded bg-black/55 text-white/90 text-[10px] font-medium backdrop-blur-xs">
+                      {t.illustrativeImageCaption}
+                    </span>
                   </div>
 
                   {/* Artisan Workshop, Village, Title, Price & 2-Sentence Craft Story */}
@@ -397,23 +412,9 @@ export function MarketplaceTab({
                           {isAr ? product.nameAr : product.nameEn}
                         </h3>
                         <div className="text-end shrink-0">
-                          {hasMemberDiscount ? (
-                            <div className="space-y-0.5">
-                              <div className="font-mono tabular-nums text-[11px] line-through text-[#8E8477] dark:text-[#968E82]">
-                                {formatOmr(product.priceOmr)} {currency}
-                              </div>
-                              <div className="font-mono tabular-nums text-base font-bold text-emerald-700 dark:text-emerald-300">
-                                {formatOmr(effectivePrice)} {currency}
-                              </div>
-                              <div className="text-[10px] font-semibold text-[#B56E37] dark:text-[#E4B887]">
-                                {plusCopy.smeDiscountTag}
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="font-mono tabular-nums text-base font-bold text-[#0E4D52] dark:text-[#5DC2C9]">
-                              {formatOmr(product.priceOmr)} {currency}
-                            </div>
-                          )}
+                          <div className="font-mono tabular-nums text-base font-bold text-[#0E4D52] dark:text-[#5DC2C9]">
+                            {formatOmr(product.priceOmr)} {currency}
+                          </div>
                         </div>
                       </div>
 
@@ -538,12 +539,12 @@ export function MarketplaceTab({
                   alt={isAr ? storyProduct.nameAr : storyProduct.nameEn}
                   className="w-full h-full object-cover"
                 />
-                {storyProduct.riyadaVerified && (
-                  <span className="absolute top-3 start-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0E4D52]/92 text-white text-[11px] font-semibold">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
-                    <span>{t.verifiedBadge}</span>
-                  </span>
-                )}
+                <span className="absolute top-3 start-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0E4D52]/92 text-white text-[11px] font-semibold">
+                  <span>{t.verifiedBadge}</span>
+                </span>
+                <span className="absolute bottom-3 start-3 px-2 py-0.5 rounded bg-black/55 text-white/90 text-[10px] font-medium backdrop-blur-xs">
+                  {t.illustrativeImageCaption}
+                </span>
               </div>
 
               <div className="md:col-span-7 p-4 sm:p-6 space-y-4">
@@ -605,24 +606,9 @@ export function MarketplaceTab({
                 <div className="pt-4 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      {hasMemberDiscount ? (
-                        <div className="flex items-baseline gap-2 flex-wrap">
-                          <span className="font-mono tabular-nums text-lg font-bold text-emerald-700 dark:text-emerald-300">
-                            {formatOmr(getEffectivePrice(storyProduct.priceOmr, discountRate))}{' '}
-                            {currency}
-                          </span>
-                          <span className="font-mono tabular-nums text-xs line-through text-[#8E8477]">
-                            {formatOmr(storyProduct.priceOmr)} {currency}
-                          </span>
-                          <span className="text-[11px] font-semibold text-[#B56E37] dark:text-[#E4B887]">
-                            ({plusCopy.smeDiscountTag})
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="font-mono tabular-nums text-lg font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                          {formatOmr(storyProduct.priceOmr)} {currency}
-                        </div>
-                      )}
+                      <div className="font-mono tabular-nums text-lg font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                        {formatOmr(storyProduct.priceOmr)} {currency}
+                      </div>
                       <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
                         {isAr ? storyProduct.unitAr : storyProduct.unitEn}
                       </div>
@@ -668,7 +654,7 @@ export function MarketplaceTab({
                     href={buildArtisanWhatsAppUrl(
                       storyProduct,
                       lang,
-                      getEffectivePrice(storyProduct.priceOmr, discountRate)
+                      storyProduct.priceOmr
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -702,7 +688,7 @@ export function MarketplaceTab({
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#B56E37] dark:text-[#E4B887]">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>{t.verifiedBadge}</span>
+                  <span>{t.partnerModal.modalBadge}</span>
                 </div>
                 <h3
                   id="sme-partner-modal-title"

@@ -30,8 +30,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'وادي طيوي وممر قرية ميبام',
     terrainEn: 'Steep Canyon Tarmac · 4x4 Upper Pools',
     terrainAr: 'طريق جبلي ضيق · دفع رباعي للأعلى',
-    coverageNoteEn: 'Zero Omantel/Ooredoo signal past Harat Bidah upper bridge',
-    coverageNoteAr: 'انقطاع تغطية الشبكة بعد جسر حارة بدة العلوي',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '148 KB · GPX + Offline SVG',
     distanceKm: 11.4,
     waypoints: [
@@ -70,8 +70,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'مسار وادي الأربعين الجبلي',
     terrainEn: '14 km Graded Gravel & Shallow Crossings',
     terrainAr: '١٤ كم طريق ترابي ومعابر مائية ضحلة',
-    coverageNoteEn: 'No cellular service inside canyon walls between Suwayh & pools',
-    coverageNoteAr: 'انعدام الإشارة داخل جدران الوادي حتى منطقة البرك',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '162 KB · GPX + Offline SVG',
     distanceKm: 14.2,
     waypoints: [
@@ -110,8 +110,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'وادي بني عوف ووادي السحتن وبلد سيت',
     terrainEn: '4x4 High-Clearance Mountain Switchbacks',
     terrainAr: 'طريق جبلي وعر ومنعطفات حادة (4x4 إلزامي)',
-    coverageNoteEn: 'Extended signal dead zone from Al Tikha through Sharaf Al Alamayn',
-    coverageNoteAr: 'منطقة انقطاع طويلة من الطيخة حتى شرف العلمين',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '215 KB · GPX + Offline SVG',
     distanceKm: 42.8,
     waypoints: [
@@ -159,8 +159,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'رمال وهيبة (مسار كثبان بدية الصحراوي)',
     terrainEn: 'Soft Shifting Desert Dunes · 18 PSI Tire Pressure',
     terrainAr: 'كثبان رملية ناعمة · تنسيم الإطارات إلى ١٨ PSI',
-    coverageNoteEn: 'Spotty signal 8 km south of Bidiyah; zero signal in inner dunes',
-    coverageNoteAr: 'إشارة ضعيفة بعد ٨ كم جنوب بدية وتنعدم داخل الكثبان',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '184 KB · GPX + Offline SVG',
     distanceKm: 36.5,
     waypoints: [
@@ -199,8 +199,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'صحراء الربع الخالي (شصر / أوبار)',
     terrainEn: 'Deep Desert Expedition · Twin-4x4 Convoy Advised',
     terrainAr: 'رحلة صحراوية عميقة · يُنصح بقافلة من مركبتين',
-    coverageNoteEn: 'Complete cellular blackout 15 km past Shisr settlement',
-    coverageNoteAr: 'انقطاع كامل للشبكة بعد ١٥ كم من منطقة شصر',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '204 KB · GPX + Offline SVG',
     distanceKm: 68.0,
     waypoints: [
@@ -230,8 +230,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'الجبل الأخضر (هضبة سيق ومسار القرى الثلاث)',
     terrainEn: 'Mandatory 4x4 Low-Range Ascent + Canyon Footpath',
     terrainAr: 'صعود إلزامي بالدفع الرباعي الثقيل + مسار مشي',
-    coverageNoteEn: 'Signal drops inside terraced wadi valleys below Al Ayn',
-    coverageNoteAr: 'تضعف الشبكة داخل الوديان المدرجة أسفل قرية العين',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '154 KB · GPX + Offline SVG',
     distanceKm: 28.4,
     waypoints: [
@@ -261,8 +261,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'جبل شمس وممشى الشرفة W6',
     terrainEn: 'Gravel Plateau Climb + Cliffside Footpath',
     terrainAr: 'صعود ترابي للهضبة + مسار مشي بمحاذاة الوادي',
-    coverageNoteEn: 'Unreliable data inside Wadi Ghul canyon rim trail',
-    coverageNoteAr: 'تغطية متقطعة داخل ممشى الشرفة بوادي غول',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '142 KB · GPX + Offline SVG',
     distanceKm: 19.6,
     waypoints: [
@@ -292,8 +292,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'وادي بني خالد وكهف مقل',
     terrainEn: 'Paved Mountain Road + Rocky Canyon Footpath',
     terrainAr: 'طريق جبلي معبد + مسار مشي صخري',
-    coverageNoteEn: 'Signal drops completely past upper pools toward Mukal Cave',
-    coverageNoteAr: 'تنقطع الإشارة تماماً بعد البرك الرئيسية نحو كهف مقل',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '132 KB · GPX + Offline SVG',
     distanceKm: 8.5,
     waypoints: [
@@ -323,8 +323,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'وادي شاب وكهف الشلال الداخلي',
     terrainEn: 'Boat Ferry + 45-min Canyon Trek',
     terrainAr: 'عبور بقارب + مسار مشي ٤٥ دقيقة داخل الوادي',
-    coverageNoteEn: 'Zero signal inside limestone gorge beyond boat landing',
-    coverageNoteAr: 'انعدام الشبكة داخل الممر الصخري بعد مرسى القارب',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '128 KB · GPX + Offline SVG',
     distanceKm: 6.4,
     waypoints: [
@@ -354,8 +354,8 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
     nameAr: 'وادي دربات وهضبة الشلالات (ظفار)',
     terrainEn: 'Paved Mountain Loop + Upper Limestone Tracks',
     terrainAr: 'طريق معبد للوادي + مسارات جبلية علوية',
-    coverageNoteEn: 'Fog & mountain cliffs interrupt mobile data on upper trails',
-    coverageNoteAr: 'الضباب والمنحدرات الجبلية تضعف البيانات في المسارات العليا',
+    coverageNoteEn: 'Signal may be weak or missing here',
+    coverageNoteAr: 'قد تكون الإشارة ضعيفة أو منقطعة هنا',
     fileSizeLabel: '136 KB · GPX + Offline SVG',
     distanceKm: 12.0,
     waypoints: [
@@ -474,7 +474,7 @@ export function downloadGpxSegment(segment: OfflineMapSegment, lang: Language): 
   <metadata>
     <name>${escapeXml(isAr ? segment.nameAr : segment.nameEn)}</name>
     <desc>${escapeXml(
-      `${isAr ? segment.terrainAr : segment.terrainEn} | Emergency PACDA Oman: 9999 / 2434 3666`
+      `${isAr ? segment.terrainAr : segment.terrainEn} | Emergency Oman (needs mobile signal): 9999`
     )}</desc>
   </metadata>
 ${wptXml}
@@ -577,8 +577,8 @@ export function downloadOfflineHtmlCard(segment: OfflineMapSegment, lang: Langua
     </table>
     <div class="em">${
       isAr
-        ? 'طوارئ الدفاع المدني والإسعاف (عُمان): 9999 · خط العمليات: 2434 3666'
-        : 'Oman Civil Defence & Ambulance (PACDA / CDAA) Emergency: 9999 · Operations: 2434 3666'
+        ? 'طوارئ عُمان الموحدة (يتطلب إشارة هاتف): 9999 · سفر عُمان مكمّل لخدمات الطوارئ الرسمية ولا يحل محلها.'
+        : 'Oman Official Emergency (needs mobile signal): 9999 · Safar Oman adds to official emergency services and does not replace them.'
     }</div>
   </div>
 </body>

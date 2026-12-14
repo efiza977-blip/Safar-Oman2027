@@ -149,6 +149,39 @@ export function HomeTab({ lang, isOffline, totalOmr, onNavigateTab }: HomeTabPro
         </div>
       </section>
 
+      {/* One Small Row of Three Icon Chips Linking to Core Tabs */}
+      <div
+        aria-label="Quick destinations"
+        className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5"
+      >
+        <button
+          type="button"
+          onClick={() => onNavigateTab('planner')}
+          className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#EFE9DF] border border-[#1D1B18]/12 text-[#0E4D52] dark:bg-[#151C1E] dark:hover:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#5DC2C9] text-xs font-semibold transition-colors cursor-pointer"
+        >
+          <Compass className="w-3.5 h-3.5 shrink-0" />
+          <span>{home.quickChips.sadeeqti}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('radar')}
+          className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#EFE9DF] border border-[#1D1B18]/12 text-[#0E4D52] dark:bg-[#151C1E] dark:hover:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#5DC2C9] text-xs font-semibold transition-colors cursor-pointer"
+        >
+          <CloudRain className="w-3.5 h-3.5 shrink-0" />
+          <span>{home.quickChips.radar}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('marketplace')}
+          className="min-h-[38px] inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#EFE9DF] border border-[#1D1B18]/12 text-[#8B4E20] dark:bg-[#151C1E] dark:hover:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#E4B887] text-xs font-semibold transition-colors cursor-pointer"
+        >
+          <Store className="w-3.5 h-3.5 shrink-0" />
+          <span>{home.quickChips.marketplace}</span>
+        </button>
+      </div>
+
       {/* Clean 4-Card Core Tools Overview Grid */}
       <section aria-labelledby="core-tools-heading" className="space-y-3.5 sm:space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 pb-3">

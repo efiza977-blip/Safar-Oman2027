@@ -1,66 +1,94 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Compass,
-  SunMedium,
-  ShieldCheck,
+  AlertTriangle,
+  Award,
+  BookOpen,
+  BookmarkCheck,
+  CalendarCheck2,
+  Camera,
   Car,
   Check,
-  AlertTriangle,
-  ExternalLink,
-  MapPin,
-  Users,
-  CalendarCheck2,
-  Clock,
-  Sparkles,
-  Send,
-  Download,
-  Map,
-  WifiOff,
-  BookmarkCheck,
-  MessageCircle,
-  Star,
   CheckCircle2,
-  Hotel,
-  Plane,
-  UserCheck,
-  ClipboardCheck,
-  Share2,
-  Copy,
-  Link2,
-  RefreshCw,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
+  Clock,
+  Compass,
+  Copy,
+  Download,
+  ExternalLink,
+  Flower2,
+  Hotel,
+  Link2,
+  LocateFixed,
+  Map,
+  MapPin,
+  MessageCircle,
+  Mountain,
+  Plane,
+  RefreshCw,
+  Send,
+  Share2,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  SunMedium,
+  Trophy,
+  UserCheck,
+  Users,
+  Wallet,
+  WifiOff,
+  X,
 } from 'lucide-react';
 import type {
+  HeritageStampEntry,
   Language,
   MembershipTier,
   SadeeqChatMessage,
   SadeeqGemRecommendation,
   SadeeqPlannerResponse,
+  TabId,
   TravelerRole,
   TripPlanItem,
   TripRating,
 } from '../types';
-import { OMAN_HIDDEN_GEMS } from '../data/omanData';
+import { CHARACTER_NAME, CHARACTER_NAME_AR } from '../constants/character';
+import {
+  JEBEL_AKHDAR_AL_AYN_PACK,
+  STORY_PACKS,
+  buildJebelAkhdarDemoPlan,
+  type HeritageHuntStop,
+  type StoryPackStop,
+} from '../data/storyPacks';
 import {
   OFFLINE_MAP_SEGMENTS,
-  resolveOfflineSegmentForGem,
   downloadGpxSegment,
   downloadOfflineHtmlCard,
+  resolveOfflineSegmentForGem,
   type OfflineMapSegment,
 } from '../utils/offlineMaps';
 import {
+  DAILY_CHAT_LIMIT,
   appendSadeeqHistory,
+  getRemainingDailyChats,
+  getSafarExplorerScore,
+  incrementDailyChatUsage,
+  isStoryPackSavedOffline,
   notifySafarStateChange,
   readCachedSadeeqState,
   readFourByFourChecklist,
+  readHeritageStamps,
+  readMajlisGameScores,
   readSadeeqHistory,
   readTripProgressMeta,
   readTripRatings,
   saveFourByFourChecklist,
   saveSadeeqState,
+  saveStoryPackOffline,
   saveTripProgressMeta,
   saveTripRating,
+  unlockHeritageStamp,
   type SavedSadeeqPlanEntry,
   type TripProgressPlanState,
 } from '../utils/offlineStorage';
@@ -75,7 +103,12 @@ import {
   FOUR_BY_FOUR_CHECKLIST_ITEMS,
   FourByFourChecklistModal,
 } from './FourByFourChecklistModal';
-import { generateSadeeqPlanWithGemini } from '../services/geminiClient';
+import { OfflineMajlisGames } from './OfflineMajlisGames';
+import { SadeeqtiAvatar } from './SadeeqtiAvatar';
+import {
+  askSadeeqtiWithGemini,
+  generateSadeeqPlanWithGemini,
+} from '../services/geminiClient';
 
 interface SadeeqPlannerTabProps {
   lang: Language;
@@ -83,12 +116,86 @@ interface SadeeqPlannerTabProps {
   membershipTier: MembershipTier;
   tripItems: TripPlanItem[];
   onAddBookingToPlan: (item: Omit<TripPlanItem, 'quantity'>) => void;
+  onNavigateTab?: (tab: TabId) => void;
 }
 
 type VehiclePlan = 'personal_4x4' | 'personal_2wd' | 'rental_4x4' | 'rental_2wd';
+type PlannerSubTab = 'stops' | 'chat' | 'hunt' | 'budget';
+type PlaceChipId = 'jebel-akhdar' | 'nizwa' | 'wahiba' | 'wadi-shab' | 'muscat' | 'other';
+
+interface PlaceChoice {
+  id: PlaceChipId;
+  labelEn: string;
+  labelAr: string;
+  destinationEn: string;
+  requires4x4: boolean;
+  defaultCity: 'muscat' | 'nizwa' | 'sur' | 'salalah' | 'sohar';
+}
+
+const PLACE_CHOICES: PlaceChoice[] = [
+  {
+    id: 'jebel-akhdar',
+    labelEn: 'Jebel Akhdar',
+    labelAr: 'الجبل الأخضر',
+    destinationEn: 'Jebel Akhdar and Al Ayn',
+    requires4x4: true,
+    defaultCity: 'nizwa',
+  },
+  {
+    id: 'nizwa',
+    labelEn: 'Nizwa',
+    labelAr: 'نزوى',
+    destinationEn: 'Nizwa Fort and Souq',
+    requires4x4: false,
+    defaultCity: 'nizwa',
+  },
+  {
+    id: 'wahiba',
+    labelEn: 'Wahiba Sands',
+    labelAr: 'رمال وهيبة',
+    destinationEn: 'Wahiba Sands (Bidiyah)',
+    requires4x4: true,
+    defaultCity: 'sur',
+  },
+  {
+    id: 'wadi-shab',
+    labelEn: 'Wadi Shab',
+    labelAr: 'وادي شاب',
+    destinationEn: 'Wadi Shab',
+    requires4x4: false,
+    defaultCity: 'muscat',
+  },
+  {
+    id: 'muscat',
+    labelEn: 'Muscat',
+    labelAr: 'مسقط',
+    destinationEn: 'Muscat Heritage & Coast',
+    requires4x4: false,
+    defaultCity: 'muscat',
+  },
+  {
+    id: 'other',
+    labelEn: 'Other',
+    labelAr: 'أخرى',
+    destinationEn: 'Oman',
+    requires4x4: false,
+    defaultCity: 'muscat',
+  },
+];
 
 function formatOmr(val: number): string {
   return val.toFixed(3);
+}
+
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const r = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function generateMockTripShareUrl(planTitle: string): string {
@@ -99,6 +206,13 @@ function generateMockTripShareUrl(planTitle: string): string {
     .slice(0, 32);
   const token = Math.random().toString(36).slice(2, 8);
   return `https://safaroman.om/trip/${cleanSlug || 'oman-route'}-${token}`;
+}
+
+function buildProviderEnquiryWhatsAppHref(stopName: string, isAr: boolean): string {
+  const msg = isAr
+    ? `مرحباً، أستفسر عن خدمة محلية لـ: ${stopName} (عبر ${CHARACTER_NAME_AR} في سفر عُمان).`
+    : `Marhaba! I would like to ask a local provider about: ${stopName} (via ${CHARACTER_NAME} in Safar Oman).`;
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
 }
 
 function buildItineraryWhatsAppUrl(
@@ -125,10 +239,26 @@ function buildItineraryWhatsAppUrl(
   const roleLabel = UI_COPY[lang].planner.roles[travelerRole];
 
   const text = isAr
-    ? `مسار سفر عُمان (${roleLabel})\n${title}\nالمدة: ${totalDays} يوم | الميزانية المقدرة: ${formatOmr(totalOmr)} ${currency}\n\nالوجهات المقترحة:\n${gemsList}\n\n${firstDayHighlights}\n\nتم التخطيط عبر سفر عُمان (مع حماية ظل الظهيرة ١٢–٤ عصراً).`
-    : `Safar Oman Itinerary (${roleLabel})\n${title}\nDuration: ${totalDays} days | Estimated Total: ${formatOmr(totalOmr)} ${currency}\n\nSelected Destinations:\n${gemsList}\n\n${firstDayHighlights}\n\nPlanned via Safar Oman (12:00–16:00 Midday Shade Protected).`;
+    ? `مسار سفر عُمان (${roleLabel})\n${title}\nالمدة: ${totalDays} يوم | الميزانية المقدرة: ${formatOmr(totalOmr)} ${currency}\n\nالوجهات المقترحة:\n${gemsList}\n\n${firstDayHighlights}\n\nتم التخطيط عبر ${CHARACTER_NAME_AR} في سفر عُمان (حماية ظل الظهيرة ١٢–٤ عصراً).`
+    : `Safar Oman Itinerary (${roleLabel})\n${title}\nDuration: ${totalDays} days | Estimated Total: ${formatOmr(totalOmr)} ${currency}\n\nSelected Destinations:\n${gemsList}\n\n${firstDayHighlights}\n\nPlanned via ${CHARACTER_NAME} in Safar Oman (12:00–16:00 Midday Shade Protected).`;
 
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+function StopCategoryIcon({ category }: { category: StoryPackStop['category'] }) {
+  switch (category) {
+    case 'checkpoint':
+      return <Car className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />;
+    case 'terrace':
+      return <Mountain className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9]" />;
+    case 'rose_craft':
+      return <Flower2 className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />;
+    case 'shade':
+      return <SunMedium className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9]" />;
+    case 'viewpoint':
+    default:
+      return <Compass className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9]" />;
+  }
 }
 
 export function SadeeqPlannerTab({
@@ -137,13 +267,47 @@ export function SadeeqPlannerTab({
   membershipTier,
   tripItems,
   onAddBookingToPlan,
+  onNavigateTab,
 }: SadeeqPlannerTabProps) {
   const t = UI_COPY[lang].planner;
-  const plusCopy = UI_COPY[lang].safarPlus;
+  const ui = t.sadeeqtiUi;
+  const approxDistanceNote = UI_COPY[lang].radar.map.approxDistanceNote;
   const currency = UI_COPY[lang].currency;
   const isAr = lang === 'ar';
+  const guideName = isAr ? CHARACTER_NAME_AR : CHARACTER_NAME;
 
   const initialCache = useMemo(() => readCachedSadeeqState(), []);
+
+  // 1. Place Picker & Quick Setup visibility
+  const [selectedPlaceId, setSelectedPlaceId] = useState<PlaceChipId | null>(() => {
+    if (initialCache?.plan) {
+      const hay = `${initialCache.plan.titleEn} ${initialCache.plan.recommendedGems
+        .map((g) => g.nameEn)
+        .join(' ')}`.toLowerCase();
+      if (hay.includes('jebel akhdar') || hay.includes('al ayn')) return 'jebel-akhdar';
+      if (hay.includes('nizwa')) return 'nizwa';
+      if (hay.includes('wahiba')) return 'wahiba';
+      if (hay.includes('wadi shab')) return 'wadi-shab';
+      if (hay.includes('muscat')) return 'muscat';
+      return 'other';
+    }
+    return null;
+  });
+  const [customDestination, setCustomDestination] = useState('');
+  const [setupExpanded, setSetupExpanded] = useState<boolean>(() => !initialCache?.plan);
+  const [activeSubTab, setActiveSubTab] = useState<PlannerSubTab>('stops');
+  const [fullScheduleOpen, setFullScheduleOpen] = useState(false);
+
+  // Stop accordion state (Story vs Safety opens only when tapped)
+  const [expandedStopId, setExpandedStopId] = useState<string | null>(null);
+  const [stopDetailTab, setStopDetailTab] = useState<'story' | 'safety'>('story');
+
+  // Offline pack status & Quick quests modal
+  const [storyPackSaved, setStoryPackSaved] = useState<boolean>(() =>
+    isStoryPackSavedOffline(JEBEL_AKHDAR_AL_AYN_PACK.id)
+  );
+  const [savedOfflineNotice, setSavedOfflineNotice] = useState(false);
+  const [questsModalOpen, setQuestsModalOpen] = useState(false);
 
   // Traveler Role Switcher (Tourist vs. Oman Resident)
   const [travelerRole, setTravelerRole] = useState<TravelerRole>(
@@ -151,46 +315,35 @@ export function SadeeqPlannerTab({
   );
 
   // Clearable string input for Total Budget (OMR) with min 10 OMR validation
-  const [budgetInput, setBudgetInput] = useState<string>(() => initialCache?.budgetInput ?? '450');
+  const [budgetInput, setBudgetInput] = useState<string>(
+    () => initialCache?.budgetInput ?? '180'
+  );
 
   // Flexible Days or Months duration
   const [durationUnit, setDurationUnit] = useState<'days' | 'months'>(
     () => initialCache?.durationUnit ?? 'days'
   );
   const [durationInput, setDurationInput] = useState<string>(
-    () => initialCache?.durationInput ?? '4'
+    () => initialCache?.durationInput ?? '2'
   );
 
   const [startingCity, setStartingCity] = useState<
     'muscat' | 'nizwa' | 'sur' | 'salalah' | 'sohar'
-  >(() => initialCache?.startingCity ?? 'muscat');
+  >(() => initialCache?.startingCity ?? 'nizwa');
 
   // Personal vs. Rental vehicle + rental cost input
   const [vehiclePlan, setVehiclePlan] = useState<VehiclePlan>(
     () => initialCache?.vehiclePlan ?? 'rental_4x4'
   );
   const [rentalCostInput, setRentalCostInput] = useState<string>(
-    () => initialCache?.rentalCostInput ?? '110'
+    () => initialCache?.rentalCostInput ?? '45'
   );
 
   const [selectedMoodId, setSelectedMoodId] = useState<string>(
     () => initialCache?.selectedMoodId ?? 'quiet-wadi'
   );
-  const [chatInput, setChatInput] = useState<string>('');
 
-  const [messages, setMessages] = useState<SadeeqChatMessage[]>(() =>
-    initialCache?.messages && initialCache.messages.length > 0
-      ? initialCache.messages
-      : [
-          {
-            id: 'welcome',
-            role: 'assistant',
-            textEn: UI_COPY.en.planner.welcomeMessage,
-            textAr: UI_COPY.ar.planner.welcomeMessage,
-          },
-        ]
-  );
-
+  // Planner loading / error / plan state
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [plan, setPlan] = useState<SadeeqPlannerResponse | null>(() => initialCache?.plan ?? null);
@@ -212,7 +365,35 @@ export function SadeeqPlannerTab({
     }
   });
 
-  // 'Rate My Trip' state (persisted per itinerary to improve future Sadeeq recommendations)
+  // Ask Sadeeqti Q&A Chat state (15 messages/device/day during pilot)
+  const [chatInput, setChatInput] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const [remainingChats, setRemainingChats] = useState<number>(() => getRemainingDailyChats());
+  const [chatMessages, setChatMessages] = useState<SadeeqChatMessage[]>(() => {
+    if (initialCache?.messages && initialCache.messages.length > 0) {
+      return initialCache.messages;
+    }
+    return [
+      {
+        id: 'welcome',
+        role: 'assistant',
+        textEn: UI_COPY.en.planner.sadeeqtiUi.chatWelcome,
+        textAr: UI_COPY.ar.planner.sadeeqtiUi.chatWelcome,
+      },
+    ];
+  });
+
+  // Heritage Hunt state
+  const [heritageStamps, setHeritageStamps] = useState<HeritageStampEntry[]>(() =>
+    readHeritageStamps()
+  );
+  const [gpsStatusByStop, setGpsStatusByStop] = useState<Record<string, string>>({});
+  const [gpsCheckingStopId, setGpsCheckingStopId] = useState<string | null>(null);
+  const [explorerScore, setExplorerScore] = useState<number>(() =>
+    getSafarExplorerScore(readMajlisGameScores())
+  );
+
+  // 'Rate My Trip' state
   const [tripRatings, setTripRatings] = useState<TripRating[]>(() => readTripRatings());
   const [ratingStars, setRatingStars] = useState<number>(0);
   const [hoverStars, setHoverStars] = useState<number>(0);
@@ -229,6 +410,26 @@ export function SadeeqPlannerTab({
   useEffect(() => {
     saveFourByFourChecklist(checklist4x4Ids);
   }, [checklist4x4Ids]);
+
+  useEffect(() => {
+    const refreshMeta = () => {
+      setHeritageStamps(readHeritageStamps());
+      setRemainingChats(getRemainingDailyChats());
+      setExplorerScore(getSafarExplorerScore(readMajlisGameScores()));
+      setStoryPackSaved(isStoryPackSavedOffline(JEBEL_AKHDAR_AL_AYN_PACK.id));
+    };
+    window.addEventListener('safar-oman-state-updated', refreshMeta);
+    return () => window.removeEventListener('safar-oman-state-updated', refreshMeta);
+  }, []);
+
+  useEffect(() => {
+    if (!questsModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setQuestsModalOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [questsModalOpen]);
 
   const handleToggleChecklistItem = (id: string) => {
     setChecklist4x4Ids((prev) =>
@@ -262,7 +463,7 @@ export function SadeeqPlannerTab({
     setRatingError(null);
   }, [existingPlanRating, plan?.titleEn]);
 
-  // Trip Progress confirmation state & Share Trip mocked public URL (persisted per plan title)
+  // Trip Progress confirmation state & Share Trip link
   const [progressMeta, setProgressMeta] = useState<TripProgressPlanState>(() =>
     plan?.titleEn
       ? readTripProgressMeta(plan.titleEn)
@@ -291,27 +492,27 @@ export function SadeeqPlannerTab({
     });
   };
 
-  // Automatically persist Sadeeq Trip Plans, traveler role, budget config, guide choice & excluded gems to localStorage
+  // Persist planner state to localStorage
   useEffect(() => {
-      saveSadeeqState({
-        plan,
-        messages: messages.slice(-12),
-        travelerRole,
-        budgetInput,
-        durationUnit,
-        durationInput,
-        startingCity,
-        vehiclePlan,
-        rentalCostInput,
-        selectedMoodId,
-        selectedGuideId,
-        excludedGemIds,
-        savedAt: new Date().toISOString(),
-      });
-      notifySafarStateChange();
-    }, [
+    saveSadeeqState({
+      plan,
+      messages: chatMessages.slice(-16),
+      travelerRole,
+      budgetInput,
+      durationUnit,
+      durationInput,
+      startingCity,
+      vehiclePlan,
+      rentalCostInput,
+      selectedMoodId,
+      selectedGuideId,
+      excludedGemIds,
+      savedAt: new Date().toISOString(),
+    });
+    notifySafarStateChange();
+  }, [
     plan,
-    messages,
+    chatMessages,
     travelerRole,
     budgetInput,
     durationUnit,
@@ -332,7 +533,7 @@ export function SadeeqPlannerTab({
         window.localStorage.setItem('safar-oman-offline-maps', JSON.stringify(next));
         notifySafarStateChange();
       } catch {
-        // Ignore storage quota errors
+        // Ignore quota errors
       }
       return next;
     });
@@ -384,59 +585,75 @@ export function SadeeqPlannerTab({
   const activeMoodLabel =
     t.moodPresets.find((m) => m.id === selectedMoodId)?.label ?? t.moodPresets[0].label;
 
-  const runSadeeqPlanner = async (customMessage?: string) => {
-    if (loading || isBudgetTooLow || isOffline) return;
+  const selectedPlaceChoice = PLACE_CHOICES.find((p) => p.id === selectedPlaceId) ?? null;
+  const resolvedDestinationEn =
+    selectedPlaceId === 'other'
+      ? customDestination.trim() || 'Oman'
+      : selectedPlaceChoice?.destinationEn ?? 'Jebel Akhdar and Al Ayn';
+
+  const isJebelAkhdarActive =
+    selectedPlaceId === 'jebel-akhdar' ||
+    Boolean(plan?.recommendedGems.some((g) => g.id === 'jebel-akhdar-al-ayn'));
+
+  const handleSelectPlaceChip = (choice: PlaceChoice) => {
+    setSelectedPlaceId(choice.id);
+    setStartingCity(choice.defaultCity);
+    setSetupExpanded(true);
+    setErrorMsg(null);
+  };
+
+  const handleBuildPlan = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (loading || isBudgetTooLow) return;
+
+    // For Jebel Akhdar and Al Ayn demo destination, build from verified STORY_PACKS immediately (works offline & online without inventing details)
+    if (selectedPlaceId === 'jebel-akhdar' || isOffline) {
+      const demoPlan = buildJebelAkhdarDemoPlan({
+        budgetOmr: parsedBudget,
+        days: totalDays,
+        hasFourByFour,
+        isRental,
+        rentalCostOmr: parsedRentalCost,
+      });
+      setPlan(demoPlan);
+      setSelectedPlaceId('jebel-akhdar');
+      setSelectedGuideId('self-guided');
+      setExcludedGemIds([]);
+      setSetupExpanded(false);
+      setActiveSubTab('stops');
+      setErrorMsg(null);
+      const updatedHistory = appendSadeeqHistory({
+        id: `plan-${Date.now()}`,
+        savedAt: new Date().toISOString(),
+        budgetOmr: parsedBudget,
+        totalDays,
+        startingCity,
+        vehiclePlan,
+        plan: demoPlan,
+      });
+      setSavedHistory(updatedHistory);
+      return;
+    }
 
     const moodToUse =
       UI_COPY.en.planner.moodPresets.find((m) => m.id === selectedMoodId)?.label ?? activeMoodLabel;
 
-    const userText = (customMessage ?? chatInput).trim();
-    const displayUserText =
-      userText ||
-      `${isAr ? t.cities[startingCity] : UI_COPY.en.planner.cities[startingCity]} · ${
-        t.vehicleOptions[vehiclePlan]
-      } · ${activeMoodLabel} (${parsedBudget} ${currency}, ${totalDays} ${
-        isAr ? t.unitDays : UI_COPY.en.planner.unitDays
-      })`;
-
-    const nextMessages: SadeeqChatMessage[] = [
-      ...messages,
-      {
-        id: `u-${Date.now()}`,
-        role: 'user',
-        textEn: displayUserText,
-        textAr: displayUserText,
-      },
-    ];
-    setMessages(nextMessages);
-    if (!customMessage) setChatInput('');
     setLoading(true);
     setErrorMsg(null);
     setExcludedGemIds([]);
 
     try {
-      const historyPayload = nextMessages.slice(-6).map((m) => ({
-        role: m.role,
-        text: isAr ? m.textAr : m.textEn,
-      }));
-
-      const pastRatingsSummary = tripRatings
-        .slice(0, 3)
-        .map((r) => `${r.planTitle}: ${r.rating}/5${r.comment ? ` (${r.comment})` : ''}`)
-        .join(' | ');
-
       const generated = await generateSadeeqPlanWithGemini({
         budgetOmr: parsedBudget,
         days: totalDays,
         startingCity: UI_COPY.en.planner.cities[startingCity],
+        destination: resolvedDestinationEn,
         hasFourByFour,
         vehicleOwnership: isRental ? 'rental' : 'personal',
         rentalCostOmr: parsedRentalCost,
         travelerRole,
         mood: moodToUse,
-        message: userText,
-        history: historyPayload,
-        pastRatingsSummary,
+        message: `Focus on ${resolvedDestinationEn}. Start in ${UI_COPY.en.planner.cities[startingCity]}.`,
       });
       setPlan(generated);
       const hay = generated.recommendedGems
@@ -458,21 +675,167 @@ export function SadeeqPlannerTab({
         plan: generated,
       });
       setSavedHistory(updatedHistory);
+      setSetupExpanded(false);
+      setActiveSubTab('stops');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : `${guideName} could not build that plan right now.`
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
-      setMessages((prev) => [
+  const handleSaveForOffline = () => {
+    saveStoryPackOffline(JEBEL_AKHDAR_AL_AYN_PACK.id);
+    const offlinePlan =
+      plan ??
+      buildJebelAkhdarDemoPlan({
+        budgetOmr: Number.isFinite(parsedBudget) && parsedBudget >= 10 ? parsedBudget : 180,
+        days: totalDays,
+        hasFourByFour,
+        isRental,
+        rentalCostOmr: parsedRentalCost,
+      });
+    if (!plan) {
+      setPlan(offlinePlan);
+      setSelectedPlaceId('jebel-akhdar');
+      setSelectedGuideId('self-guided');
+    }
+    const seg = OFFLINE_MAP_SEGMENTS.find((s) => s.id === 'jebel-akhdar-plateau') ?? OFFLINE_MAP_SEGMENTS[0];
+    if (seg) markSegmentSaved(seg.id);
+    saveSadeeqState({
+      plan: offlinePlan,
+      messages: chatMessages.slice(-16),
+      travelerRole,
+      budgetInput,
+      durationUnit,
+      durationInput,
+      startingCity,
+      vehiclePlan,
+      rentalCostInput,
+      selectedMoodId,
+      selectedGuideId: selectedGuideId ?? 'self-guided',
+      excludedGemIds,
+      savedAt: new Date().toISOString(),
+    });
+    setStoryPackSaved(true);
+    setSavedOfflineNotice(true);
+    notifySafarStateChange();
+    window.setTimeout(() => setSavedOfflineNotice(false), 4000);
+  };
+
+  const handleSendAskSadeeqti = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = chatInput.trim();
+    if (!trimmed || chatLoading || isOffline || remainingChats <= 0) return;
+
+    const userMsg: SadeeqChatMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      textEn: trimmed,
+      textAr: trimmed,
+    };
+    const nextHistory = [...chatMessages, userMsg];
+    setChatMessages(nextHistory);
+    setChatInput('');
+    setChatLoading(true);
+
+    incrementDailyChatUsage();
+    setRemainingChats(getRemainingDailyChats());
+
+    try {
+      const payload = await askSadeeqtiWithGemini({
+        message: trimmed,
+        lang,
+        destination: resolvedDestinationEn,
+        history: nextHistory.slice(-6).map((m) => ({
+          role: m.role,
+          text: isAr ? m.textAr : m.textEn,
+        })),
+      });
+      setChatMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          textEn: generated.sadeeqReplyEn,
-          textAr: generated.sadeeqReplyAr,
+          textEn: payload.reply,
+          textAr: payload.reply,
         },
       ]);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Sadeeq Trip Planner failed.');
+      const fallback =
+        err instanceof Error && err.message
+          ? err.message
+          : isAr
+            ? 'لستُ متأكدة، يُرجى التأكد من الأهالي أو الجهات الرسمية.'
+            : "I'm not sure, please check with locals or official sources.";
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          textEn: fallback,
+          textAr: fallback,
+        },
+      ]);
     } finally {
-      setLoading(false);
+      setChatLoading(false);
     }
+  };
+
+  const handleUnlockHuntStop = (stop: HeritageHuntStop, method: 'gps' | 'manual') => {
+    const res = unlockHeritageStamp({
+      stopId: stop.id,
+      packId: JEBEL_AKHDAR_AL_AYN_PACK.id,
+      stampTitleEn: stop.stampTitleEn,
+      stampTitleAr: stop.stampTitleAr,
+      points: stop.points,
+      method,
+      unlockedAt: new Date().toISOString(),
+    });
+    setHeritageStamps(res.stamps);
+    setExplorerScore(getSafarExplorerScore(readMajlisGameScores()));
+    setGpsStatusByStop((prev) => {
+      const copy = { ...prev };
+      delete copy[stop.id];
+      return copy;
+    });
+  };
+
+  const handleCheckGpsForHuntStop = (stop: HeritageHuntStop) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatusByStop((prev) => ({
+        ...prev,
+        [stop.id]: ui.huntGpsUnavailable,
+      }));
+      return;
+    }
+    setGpsCheckingStopId(stop.id);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsCheckingStopId(null);
+        const distKm = haversineKm(pos.coords.latitude, pos.coords.longitude, stop.lat, stop.lng);
+        if (distKm <= 0.6) {
+          handleUnlockHuntStop(stop, 'gps');
+        } else {
+          setGpsStatusByStop((prev) => ({
+            ...prev,
+            [stop.id]: `${ui.huntGpsTooFar} (~${distKm.toFixed(1)} km)`,
+          }));
+        }
+      },
+      () => {
+        setGpsCheckingStopId(null);
+        setGpsStatusByStop((prev) => ({
+          ...prev,
+          [stop.id]: ui.huntGpsUnavailable,
+        }));
+      },
+      { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 }
+    );
   };
 
   const handleLoadSavedPlan = (entry: SavedSadeeqPlanEntry) => {
@@ -491,13 +854,42 @@ export function SadeeqPlannerTab({
     );
     setSelectedGuideId(matchedSpecGuide?.id ?? SPECIALIZED_OMANI_GUIDES[0].id);
     setExcludedGemIds([]);
+    setSetupExpanded(false);
+    setActiveSubTab('stops');
     setErrorMsg(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    runSadeeqPlanner();
-  };
+  // Timeline stops derived either from curated JEBEL_AKHDAR_AL_AYN_PACK or active plan days
+  const activeTimelineStops: StoryPackStop[] = useMemo(() => {
+    if (isJebelAkhdarActive || !plan) {
+      return STORY_PACKS[0].stops;
+    }
+    const day = plan.days[0];
+    if (!day || day.activities.length === 0) {
+      return STORY_PACKS[0].stops;
+    }
+    return day.activities.slice(0, 5).map((act, idx) => ({
+      id: `plan-stop-${day.dayNumber}-${idx}`,
+      order: idx + 1,
+      category: act.isMiddayShaded ? 'shade' : idx === 0 ? 'checkpoint' : 'viewpoint',
+      nameEn: act.titleEn,
+      nameAr: act.titleAr,
+      timeWindow: act.timeWindow,
+      oneLineEn: act.descriptionEn,
+      oneLineAr: act.descriptionAr,
+      storyEn: act.descriptionEn,
+      storyAr: act.descriptionAr,
+      safetyTipEn: act.heatSafetyNoteEn,
+      safetyTipAr: act.heatSafetyNoteAr,
+      bestTimeOfDayEn: act.timeWindow,
+      bestTimeOfDayAr: act.timeWindow,
+      lat: 23.0715,
+      lng: 57.6651,
+      source: 'Draft - to verify',
+      isDraft: true,
+      providerType: idx === 0 ? 'guide' : undefined,
+    }));
+  }, [isJebelAkhdarActive, plan]);
 
   const recommendedSpecGuideId = useMemo(() => {
     if (!plan) return SPECIALIZED_OMANI_GUIDES[0].id;
@@ -549,68 +941,26 @@ export function SadeeqPlannerTab({
     const rawCamping = Math.max(0, base.campingGearOmr);
 
     const round3 = (n: number) => Number(n.toFixed(3));
-    const fourByFourRate = membershipTier === 'family' ? 0.2 : 0;
-    const campingRate = membershipTier === 'family' ? 0.2 : membershipTier === 'plus' ? 0.15 : 0;
-    const partnerRate = membershipTier === 'plus' || membershipTier === 'family' ? 0.15 : 0;
-
-    const fourByFourTotal = round3(rawFourByFour * (1 - fourByFourRate));
-    const campingTotal = round3(rawCamping * (1 - campingRate));
-    const guideTotal = round3(rawGuide * (1 - partnerRate));
-    const activitiesTotal = round3(rawActivities * (1 - partnerRate));
-
-    const rawTotal =
-      base.accommodationOmr +
-      rawFourByFour +
-      rawCamping +
-      rawGuide +
-      base.baqalaFoodOmr +
-      rawActivities;
-
     const total = round3(
       base.accommodationOmr +
-        fourByFourTotal +
-        campingTotal +
-        guideTotal +
+        rawFourByFour +
+        rawCamping +
+        rawGuide +
         base.baqalaFoodOmr +
-        activitiesTotal
+        rawActivities
     );
-
-    const memberSavingsOmr = round3(Math.max(0, rawTotal - total));
     const target = Number.isFinite(parsedBudget) ? parsedBudget : 0;
 
     return {
       ...base,
-      fourByFourOmr: fourByFourTotal,
-      campingGearOmr: campingTotal,
-      tourGuideOmr: guideTotal,
-      activitiesAndEntryOmr: activitiesTotal,
-      rawByKey: {
-        accommodationOmr: base.accommodationOmr,
-        fourByFourOmr: rawFourByFour,
-        campingGearOmr: rawCamping,
-        tourGuideOmr: rawGuide,
-        baqalaFoodOmr: base.baqalaFoodOmr,
-        activitiesAndEntryOmr: rawActivities,
-      },
-      discountRateByKey: {
-        accommodationOmr: 0,
-        fourByFourOmr: fourByFourRate,
-        campingGearOmr: campingRate,
-        tourGuideOmr: partnerRate,
-        baqalaFoodOmr: 0,
-        activitiesAndEntryOmr: partnerRate,
-      },
-      memberSavingsOmr,
+      fourByFourOmr: rawFourByFour,
+      campingGearOmr: rawCamping,
+      tourGuideOmr: rawGuide,
+      activitiesAndEntryOmr: rawActivities,
       total,
       difference: target - total,
     };
   }, [plan, activeSpecGuide, selectedGuideId, totalDays, parsedBudget, excludedDelta, isRental, membershipTier]);
-
-  const toggleGemIncluded = (gemId: string) => {
-    setExcludedGemIds((prev) =>
-      prev.includes(gemId) ? prev.filter((id) => id !== gemId) : [...prev, gemId]
-    );
-  };
 
   const handleSubmitTripRating = (e: React.FormEvent) => {
     e.preventDefault();
@@ -735,250 +1085,381 @@ export function SadeeqPlannerTab({
     }
   };
 
+  const unlockedHuntCount = heritageStamps.filter(
+    (s) => s.packId === JEBEL_AKHDAR_AL_AYN_PACK.id
+  ).length;
+
   return (
-    <section aria-labelledby="planner-heading" className="space-y-5">
-      {/* Header + Compact Traveler Role Switcher */}
-      <div className="border-b border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 pb-4 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div className="space-y-1 max-w-3xl">
-          <h2
-            id="planner-heading"
-            className="font-display-serif text-xl sm:text-2xl lg:text-3xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6] tracking-tight"
-          >
-            {t.title}
-          </h2>
-          <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
-            {t.subtitle}
-          </p>
+    <section aria-labelledby="planner-heading" className="space-y-4">
+      {/* 1. Sadeeqti Intro Card + Big Destination Chips */}
+      <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
+        <div className="flex items-start gap-3.5 sm:gap-4">
+          <SadeeqtiAvatar size="lg" lang={lang} />
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                <Sparkles className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
+                <span>{guideName}</span>
+              </span>
+              {selectedPlaceId && (
+                <button
+                  type="button"
+                  onClick={() => setSetupExpanded((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#0E4D52] dark:text-[#5DC2C9] hover:underline cursor-pointer"
+                >
+                  <span>{ui.setupTitle}</span>
+                  {setupExpanded ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+            </div>
+
+            <h2
+              id="planner-heading"
+              className="font-display-serif text-xl sm:text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6] leading-snug"
+            >
+              {ui.introPrompt}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6]">
+              {ui.introHint}
+            </p>
+          </div>
         </div>
 
-        <div className="space-y-1.5 shrink-0 w-full lg:w-auto">
-          <div className="text-[11px] font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-            {t.travelerRoleLabel}
-          </div>
-          <div
-            role="group"
-            aria-label={t.travelerRoleLabel}
-            className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-[#EBE3D5]/80 dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12"
+        {/* 6 Big Destination Chips */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          {PLACE_CHOICES.map((choice) => {
+            const active = selectedPlaceId === choice.id;
+            return (
+              <button
+                key={choice.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleSelectPlaceChip(choice)}
+                className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 text-center cursor-pointer ${
+                  active
+                    ? 'bg-[#0E4D52] border-[#0E4D52] dark:bg-[#146B72] dark:border-[#146B72] text-white shadow-xs'
+                    : 'bg-[#FBF9F5] border-[#1D1B18]/12 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#F4EFE6] dark:hover:bg-[#222C30]'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5 shrink-0 opacity-85" />
+                <span className="truncate">{isAr ? choice.labelAr : choice.labelEn}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {selectedPlaceId === 'other' && (
+          <input
+            type="text"
+            value={customDestination}
+            onChange={(e) => setCustomDestination(e.target.value)}
+            placeholder={ui.otherInputPlaceholder}
+            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-sm text-[#1D1B18] dark:text-[#F4EFE6] placeholder:text-[#5C554C]/70 focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:focus:ring-[#5DC2C9]"
+          />
+        )}
+
+        {/* Quick Icon Action Row (<= 5 words per button) */}
+        <div className="pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSaveForOffline}
+            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              storyPackSaved
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-700/60 dark:text-emerald-200'
+                : 'bg-[#FBF9F5] border-[#1D1B18]/15 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#1B2326] dark:border-[#F4EFE6]/15 dark:text-[#F4EFE6]'
+            }`}
           >
-            {(['tourist', 'resident'] as const).map((role) => {
-              const active = travelerRole === role;
-              return (
+            {storyPackSaved ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
+            ) : (
+              <Download className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0" />
+            )}
+            <span>{storyPackSaved ? ui.savedOfflineBtn : ui.saveOfflineBtn}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setQuestsModalOpen(true)}
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#B56E37]/35 bg-[#B56E37]/10 hover:bg-[#B56E37]/18 text-[#8B4E20] dark:border-[#E4B887]/35 dark:bg-[#B56E37]/20 dark:text-[#E4B887] text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Trophy className="w-4 h-4 shrink-0" />
+            <span>{ui.quickQuestsBtn}</span>
+          </button>
+
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('scanner')}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <Camera className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0" />
+              <span>{ui.askAboutThisBtn}</span>
+            </button>
+          )}
+
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('marketplace')}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <Car className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887] shrink-0" />
+              <span>{ui.find4x4Btn}</span>
+            </button>
+          )}
+        </div>
+
+        {(savedOfflineNotice || storyPackSaved) && (
+          <p className="text-[11px] text-[#0E4D52] dark:text-[#5DC2C9] flex items-center gap-1.5">
+            <Check className="w-3.5 h-3.5 shrink-0" />
+            <span>{ui.savedOfflineNote}</span>
+          </p>
+        )}
+      </div>
+
+      {/* 2. Setup Questions with Icon Controls (shown after place chosen or when toggled) */}
+      {selectedPlaceId !== null && setupExpanded && (
+        <form
+          onSubmit={handleBuildPlan}
+          className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4"
+        >
+          {/* Role + Vehicle Icon Controls */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {/* Total Budget (min 10 OMR) */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="budget-omr"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
+              >
+                <Wallet className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9]" />
+                <span>{t.budgetLabel}</span>
+              </label>
+              <div className="relative">
+                <input
+                  id="budget-omr"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  value={budgetInput}
+                  onChange={(e) => setBudgetInput(e.target.value)}
+                  aria-invalid={isBudgetTooLow}
+                  className={`w-full min-h-[42px] px-3 py-2 rounded-xl border bg-[#FBF9F5] dark:bg-[#1B2326] font-mono tabular-nums text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6] focus:outline-none focus:ring-2 ${
+                    isBudgetTooLow
+                      ? 'border-red-500 focus:ring-red-500'
+                      : 'border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 focus:ring-[#0E4D52] dark:focus:ring-[#5DC2C9]'
+                  }`}
+                />
+                <span className="absolute inset-y-0 end-3 flex items-center text-xs font-medium text-[#5C554C] dark:text-[#BDB4A6] pointer-events-none">
+                  {currency}
+                </span>
+              </div>
+              {isBudgetTooLow && (
+                <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                  {t.minBudgetError}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {['10', '180', '450'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setBudgetInput(preset)}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-mono tabular-nums cursor-pointer ${
+                      budgetInput === preset
+                        ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
+                        : 'bg-[#F6F2EA] text-[#5C554C] dark:bg-[#1B2326] dark:text-[#BDB4A6]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Duration Days/Months */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="trip-duration"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
+              >
+                <CalendarCheck2 className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9]" />
+                <span>{t.durationLabel}</span>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="trip-duration"
+                  type="number"
+                  min={1}
+                  max={durationUnit === 'months' ? 12 : 365}
+                  value={durationInput}
+                  onChange={(e) => setDurationInput(e.target.value)}
+                  className="w-16 min-h-[42px] px-2 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] font-mono tabular-nums text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6] text-center"
+                />
+                <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12">
+                  <button
+                    type="button"
+                    onClick={() => setDurationUnit('days')}
+                    className={`min-h-[34px] px-2 rounded-lg text-xs font-medium cursor-pointer ${
+                      durationUnit === 'days'
+                        ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white font-semibold'
+                        : 'text-[#5C554C] dark:text-[#BDB4A6]'
+                    }`}
+                  >
+                    {t.unitDays}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDurationUnit('months')}
+                    className={`min-h-[34px] px-2 rounded-lg text-xs font-medium cursor-pointer ${
+                      durationUnit === 'months'
+                        ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white font-semibold'
+                        : 'text-[#5C554C] dark:text-[#BDB4A6]'
+                    }`}
+                  >
+                    {t.unitMonths}
+                  </button>
+                </div>
+              </div>
+              <div className="text-[11px] font-mono tabular-nums text-[#5C554C] dark:text-[#BDB4A6]">
+                {totalDays} {t.totalDaysSuffix}
+              </div>
+            </div>
+
+            {/* Starting City */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="start-city"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
+              >
+                <MapPin className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
+                <span>{t.cityLabel}</span>
+              </label>
+              <select
+                id="start-city"
+                value={startingCity}
+                onChange={(e) =>
+                  setStartingCity(e.target.value as 'muscat' | 'nizwa' | 'sur' | 'salalah' | 'sohar')
+                }
+                className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs sm:text-sm font-medium text-[#1D1B18] dark:text-[#F4EFE6]"
+              >
+                {(['muscat', 'nizwa', 'sur', 'salalah', 'sohar'] as const).map((city) => (
+                  <option key={city} value={city}>
+                    {t.cities[city]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Vehicle Plan with Icon 4x4 vs 2WD Controls */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="vehicle-plan"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
+              >
+                <Car className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
+                <span>{t.vehicleLabel}</span>
+              </label>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12">
+                <button
+                  type="button"
+                  onClick={() => setVehiclePlan(isRental ? 'rental_4x4' : 'personal_4x4')}
+                  className={`min-h-[34px] inline-flex items-center justify-center gap-1 px-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                    hasFourByFour
+                      ? 'bg-[#0E4D52] text-white'
+                      : 'text-[#5C554C] dark:text-[#BDB4A6]'
+                  }`}
+                >
+                  <Mountain className="w-3 h-3 shrink-0" />
+                  <span>{ui.car4x4Label}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVehiclePlan(isRental ? 'rental_2wd' : 'personal_2wd')}
+                  className={`min-h-[34px] inline-flex items-center justify-center gap-1 px-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                    !hasFourByFour
+                      ? 'bg-[#0E4D52] text-white'
+                      : 'text-[#5C554C] dark:text-[#BDB4A6]'
+                  }`}
+                >
+                  <Car className="w-3 h-3 shrink-0" />
+                  <span>{ui.car2wdLabel}</span>
+                </button>
+              </div>
+              <select
+                id="vehicle-plan"
+                value={vehiclePlan}
+                onChange={(e) => setVehiclePlan(e.target.value as VehiclePlan)}
+                className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs font-medium text-[#1D1B18] dark:text-[#F4EFE6]"
+              >
+                <option value="personal_4x4">{t.vehicleOptions.personal_4x4}</option>
+                <option value="personal_2wd">{t.vehicleOptions.personal_2wd}</option>
+                <option value="rental_4x4">{t.vehicleOptions.rental_4x4}</option>
+                <option value="rental_2wd">{t.vehicleOptions.rental_2wd}</option>
+              </select>
+            </div>
+          </div>
+
+          {/* 4x4 Mandatory Warning when Jebel Akhdar + 2WD selected */}
+          {selectedPlaceId === 'jebel-akhdar' && !hasFourByFour && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-700/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-100">
+              <div className="flex items-center gap-2 font-medium">
+                <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
+                <span>{ui.checkpoint4x4Warning}</span>
+              </div>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('marketplace')}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
+                >
+                  <Car className="w-3.5 h-3.5" />
+                  <span>{ui.find4x4Btn}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Traveler Role + Rental Estimate + Mood */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10">
+            <div className="flex flex-wrap items-center gap-2">
+              {(['tourist', 'resident'] as const).map((role) => (
                 <button
                   key={role}
                   type="button"
-                  aria-pressed={active}
                   onClick={() => setTravelerRole(role)}
-                  className={`min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap text-center cursor-pointer ${
-                    active
-                      ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white font-semibold shadow-xs'
-                      : 'text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
+                  className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer ${
+                    travelerRole === role
+                      ? 'bg-[#0E4D52] border-[#0E4D52] dark:bg-[#146B72] text-white'
+                      : 'bg-[#FBF9F5] border-[#1D1B18]/12 text-[#5C554C] dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#BDB4A6]'
                   }`}
                 >
-                  {t.roles[role]}
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6] max-w-xs">
-            {t.roleHints[travelerRole]}
-          </p>
-        </div>
-      </div>
-
-      {/* Unified Controls + Sadeeq Chat Panel */}
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4"
-      >
-        {/* Row 1: Budget (Clearable >= 10 OMR), Flexible Duration (Days/Months), Starting City, Vehicle Plan */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Total Budget (OMR) */}
-          <div className="space-y-2">
-            <label
-              htmlFor="budget-omr"
-              className="block text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
-            >
-              {t.budgetLabel}
-            </label>
-            <div className="relative">
-              <input
-                id="budget-omr"
-                type="number"
-                inputMode="decimal"
-                step="any"
-                value={budgetInput}
-                onChange={(e) => setBudgetInput(e.target.value)}
-                aria-invalid={isBudgetTooLow}
-                className={`w-full min-h-[44px] px-3.5 py-2 rounded-xl border bg-[#FBF9F5] dark:bg-[#1B2326] font-mono tabular-nums text-base font-semibold text-[#1D1B18] dark:text-[#F4EFE6] focus:outline-none focus:ring-2 ${
-                  isBudgetTooLow
-                    ? 'border-red-500 focus:ring-red-500'
-                    : 'border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 focus:ring-[#0E4D52] dark:focus:ring-[#5DC2C9]'
-                }`}
-              />
-              <span className="absolute inset-y-0 end-3 flex items-center text-xs font-medium text-[#5C554C] dark:text-[#BDB4A6] pointer-events-none">
-                {currency}
-              </span>
-            </div>
-            {isBudgetTooLow && (
-              <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
-                {t.minBudgetError}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {['10', '180', '450', '1200'].map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setBudgetInput(preset)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-mono tabular-nums transition-colors cursor-pointer ${
-                    budgetInput === preset
-                      ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
-                      : 'bg-[#F6F2EA] text-[#5C554C] hover:text-[#1D1B18] dark:bg-[#1B2326] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
-                  }`}
-                >
-                  {preset}
+                  <Users className="w-3.5 h-3.5" />
+                  <span>{t.roles[role]}</span>
                 </button>
               ))}
-            </div>
-          </div>
 
-          {/* Flexible Trip Duration (Days OR Months) */}
-          <div className="space-y-2">
-            <label
-              htmlFor="trip-duration"
-              className="block text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
-            >
-              {t.durationLabel}
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                id="trip-duration"
-                type="number"
-                min={1}
-                max={durationUnit === 'months' ? 12 : 365}
-                value={durationInput}
-                onChange={(e) => setDurationInput(e.target.value)}
-                className="w-20 min-h-[44px] px-3 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] font-mono tabular-nums text-base font-semibold text-[#1D1B18] dark:text-[#F4EFE6] text-center focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:focus:ring-[#5DC2C9]"
-              />
-              <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12">
-                <button
-                  type="button"
-                  onClick={() => setDurationUnit('days')}
-                  className={`min-h-[36px] px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                    durationUnit === 'days'
-                      ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white shadow-xs font-semibold'
-                      : 'text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
-                  }`}
-                >
-                  {t.unitDays}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDurationUnit('months')}
-                  className={`min-h-[36px] px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                    durationUnit === 'months'
-                      ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white shadow-xs font-semibold'
-                      : 'text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
-                  }`}
-                >
-                  {t.unitMonths}
-                </button>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex items-center gap-1.5">
-                {[
-                  { val: '3', unit: 'days' as const, label: isAr ? '٣ أيام' : '3d' },
-                  { val: '7', unit: 'days' as const, label: isAr ? '٧ أيام' : '7d' },
-                  { val: '1', unit: 'months' as const, label: isAr ? 'شهر' : '1m' },
-                  { val: '3', unit: 'months' as const, label: isAr ? '٣ أشهر' : '3m' },
-                ].map((chip) => {
-                  const active = durationInput === chip.val && durationUnit === chip.unit;
-                  return (
-                    <button
-                      key={chip.label}
-                      type="button"
-                      onClick={() => {
-                        setDurationUnit(chip.unit);
-                        setDurationInput(chip.val);
-                      }}
-                      className={`px-2 py-1 rounded-lg text-xs font-mono tabular-nums transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
-                          : 'bg-[#F6F2EA] text-[#5C554C] hover:text-[#1D1B18] dark:bg-[#1B2326] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
-                      }`}
-                    >
-                      {chip.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <span className="text-[11px] font-mono tabular-nums text-[#5C554C] dark:text-[#BDB4A6]">
-                {totalDays} {t.totalDaysSuffix}
-              </span>
-            </div>
-          </div>
-
-          {/* Starting City */}
-          <div className="space-y-2">
-            <label
-              htmlFor="start-city"
-              className="block text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
-            >
-              {t.cityLabel}
-            </label>
-            <select
-              id="start-city"
-              value={startingCity}
-              onChange={(e) =>
-                setStartingCity(e.target.value as 'muscat' | 'nizwa' | 'sur' | 'salalah' | 'sohar')
-              }
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-sm font-medium text-[#1D1B18] dark:text-[#F4EFE6] focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:focus:ring-[#5DC2C9]"
-            >
-              {(['muscat', 'nizwa', 'sur', 'salalah', 'sohar'] as const).map((city) => (
-                <option key={city} value={city}>
-                  {t.cities[city]}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Personal vs. Rental Vehicle Plan */}
-          <div className="space-y-2">
-            <label
-              htmlFor="vehicle-plan"
-              className="block text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
-            >
-              {t.vehicleLabel}
-            </label>
-            <select
-              id="vehicle-plan"
-              value={vehiclePlan}
-              onChange={(e) => setVehiclePlan(e.target.value as VehiclePlan)}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-sm font-medium text-[#1D1B18] dark:text-[#F4EFE6] focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:focus:ring-[#5DC2C9]"
-            >
-              <option value="personal_4x4">{t.vehicleOptions.personal_4x4}</option>
-              <option value="personal_2wd">{t.vehicleOptions.personal_2wd}</option>
-              <option value="rental_4x4">{t.vehicleOptions.rental_4x4}</option>
-              <option value="rental_2wd">{t.vehicleOptions.rental_2wd}</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Conditional Rental Cost Prompt OR Personal Vehicle Confirmation + 4x4 Pre-Flight Checklist */}
-        {isRental ? (
-          <div className="p-4 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-0.5">
-              <label
-                htmlFor="rental-cost-omr"
-                className="block text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]"
+              <button
+                type="button"
+                onClick={() => setChecklistModalOpen(true)}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#B56E37]/40 bg-[#B56E37]/10 text-[#8B4E20] dark:text-[#E4B887] text-xs font-semibold cursor-pointer"
               >
-                {t.rentalCostLabel}
-              </label>
-              <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">{t.rentalCostHint}</p>
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                <span>{isAr ? 'جاهزية 4x4' : '4x4 Check'}</span>
+                <span className="font-mono tabular-nums">
+                  {checklist4x4Ids.length}/{FOUR_BY_FOUR_CHECKLIST_ITEMS.length}
+                </span>
+              </button>
             </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <div className="relative w-full sm:w-44">
+
+            {isRental && (
+              <div className="flex items-center gap-2">
+                <label htmlFor="rental-cost-omr" className="text-xs font-medium text-[#5C554C] dark:text-[#BDB4A6]">
+                  {t.rentalCostLabel}:
+                </label>
                 <input
                   id="rental-cost-omr"
                   type="number"
@@ -986,1410 +1467,1193 @@ export function SadeeqPlannerTab({
                   step="any"
                   value={rentalCostInput}
                   onChange={(e) => setRentalCostInput(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-white dark:bg-[#151C1E] font-mono tabular-nums text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6] focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:focus:ring-[#5DC2C9]"
+                  className="w-24 min-h-[36px] px-2.5 py-1 rounded-lg border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] font-mono tabular-nums text-xs font-semibold"
                 />
-                <span className="absolute inset-y-0 end-3 flex items-center text-xs font-medium text-[#5C554C] dark:text-[#BDB4A6] pointer-events-none">
-                  {currency}
-                </span>
               </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {t.moodPresets.map((preset) => (
               <button
+                key={preset.id}
                 type="button"
-                onClick={() => setChecklistModalOpen(true)}
-                className="min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[#B56E37]/40 bg-[#B56E37]/10 hover:bg-[#B56E37]/18 text-[#8B4E20] dark:border-[#E4B887]/40 dark:bg-[#B56E37]/20 dark:hover:bg-[#B56E37]/30 dark:text-[#E4B887] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <ClipboardCheck className="w-4 h-4 shrink-0" />
-                <span>{isAr ? 'فحص جاهزية 4x4' : '4x4 Pre-Flight Checklist'}</span>
-                <span className="font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-[#151C1E]/80 text-[11px]">
-                  {checklist4x4Ids.length}/{FOUR_BY_FOUR_CHECKLIST_ITEMS.length}
-                </span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="p-3.5 rounded-xl bg-[#0E4D52]/6 border border-[#0E4D52]/20 dark:bg-[#146B72]/20 dark:border-[#5DC2C9]/30 text-xs font-medium text-[#0E4D52] dark:text-[#5DC2C9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Car className="w-4 h-4 shrink-0" />
-              <span>{t.personalVehicleNote}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setChecklistModalOpen(true)}
-              className="min-h-[38px] inline-flex items-center justify-center gap-2 px-3.5 py-1.5 rounded-xl border border-[#B56E37]/40 bg-white hover:bg-[#FBF9F5] text-[#8B4E20] dark:border-[#E4B887]/40 dark:bg-[#151C1E] dark:hover:bg-[#1B2326] dark:text-[#E4B887] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ClipboardCheck className="w-4 h-4 shrink-0" />
-              <span>{isAr ? 'فحص جاهزية 4x4' : '4x4 Pre-Flight Checklist'}</span>
-              <span className="font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-[#B56E37]/12 dark:bg-[#B56E37]/25 text-[11px]">
-                {checklist4x4Ids.length}/{FOUR_BY_FOUR_CHECKLIST_ITEMS.length}
-              </span>
-            </button>
-          </div>
-        )}
-
-        {/* Row 2: Vibe / Mood Selector */}
-        <div className="space-y-2 pt-4 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10">
-          <div className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-            {t.moodLabel}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {t.moodPresets.map((preset) => {
-              const active = selectedMoodId === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => setSelectedMoodId(preset.id)}
-                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
-                      : 'bg-[#F6F2EA] hover:bg-[#EBE3D5] text-[#1D1B18] dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:text-[#F4EFE6]'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Row 3: Sadeeq Conversation Stream & Free-Text Chat Input */}
-        <div className="space-y-3 pt-4 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10">
-          <div className="space-y-2 max-h-[200px] overflow-y-auto pe-1">
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`p-3 rounded-xl text-xs sm:text-sm leading-relaxed ${
-                  msg.role === 'user'
-                    ? 'bg-[#0E4D52]/10 text-[#0E4D52] dark:bg-[#146B72]/25 dark:text-[#9BE2E6] font-medium ms-6'
-                    : 'bg-[#FBF9F5] border border-[#1D1B18]/10 text-[#1D1B18] dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#F4EFE6] me-4'
+                onClick={() => setSelectedMoodId(preset.id)}
+                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${
+                  selectedMoodId === preset.id
+                    ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
+                    : 'bg-[#F6F2EA] text-[#1D1B18] dark:bg-[#1B2326] dark:text-[#F4EFE6]'
                 }`}
               >
-                {isAr ? msg.textAr : msg.textEn}
-              </div>
+                {preset.label}
+              </button>
             ))}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <input
-              type="text"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              placeholder={t.chatPlaceholder}
-              disabled={loading || isOffline}
-              className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] text-sm text-[#1D1B18] placeholder:text-[#5C554C]/70 focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] dark:placeholder:text-[#BDB4A6]/60 dark:focus:ring-[#5DC2C9] disabled:opacity-60"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10">
+            <div className="inline-flex items-center gap-1.5 text-xs text-[#8B4E20] dark:text-[#E4B887]">
+              <SunMedium className="w-4 h-4 shrink-0" />
+              <span>{t.shadeBadge}</span>
+            </div>
 
             <button
               type="submit"
-              disabled={loading || isBudgetTooLow || isOffline}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-sm font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              disabled={loading || isBudgetTooLow || (isOffline && selectedPlaceId !== 'jebel-akhdar' && selectedPlaceId !== null)}
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
             >
-              {chatInput.trim() ? <Send className="w-4 h-4 rtl:rotate-180" /> : <Compass className="w-4 h-4" />}
-              <span>{t.generateBtn}</span>
+              <Compass className="w-4 h-4" />
+              <span>{loading ? t.generating : t.generateBtn}</span>
             </button>
           </div>
-
-          {isOffline && (
-            <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-amber-50 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-700/50 text-xs text-amber-950 dark:text-amber-100">
-              <WifiOff className="w-4 h-4 shrink-0 text-amber-800 dark:text-amber-300" />
-              <span>{t.offlineGeneratePaused}</span>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8B4E20] dark:text-[#E4B887]">
-            <div className="flex items-center gap-2">
-              <SunMedium className="w-4 h-4 shrink-0 text-[#B56E37] dark:text-[#E4B887]" />
-              <span>{t.shadeBadge}</span>
-            </div>
-            {plan && (
-              <span className="inline-flex items-center gap-1.5 text-[#0E4D52] dark:text-[#5DC2C9] font-medium">
-                <BookmarkCheck className="w-3.5 h-3.5" />
-                <span>{t.autoCachedNotice}</span>
-              </span>
-            )}
-          </div>
-        </div>
-      </form>
-
-      {/* Saved Offline Trips Switcher (when user has cached generated itineraries) */}
-      {savedHistory.length > 0 && !loading && (
-        <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-            <BookmarkCheck className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
-            <span>{t.savedPlansHeading}</span>
-          </div>
-          <div className="flex flex-wrap gap-2.5">
-            {savedHistory.map((entry) => {
-              const isCurrent = plan?.titleEn === entry.plan.titleEn;
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  onClick={() => handleLoadSavedPlan(entry)}
-                  className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-start transition-colors cursor-pointer ${
-                    isCurrent
-                      ? 'bg-[#0E4D52] border-[#0E4D52] dark:bg-[#146B72] dark:border-[#146B72] text-white'
-                      : 'bg-[#FBF9F5] hover:bg-[#EFE9DF] border-[#1D1B18]/12 text-[#1D1B18] dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:border-[#F4EFE6]/12 dark:text-[#F4EFE6]'
-                  }`}
-                >
-                    <div className="text-xs font-semibold truncate max-w-[200px] sm:max-w-[240px]">
-                      {isAr ? entry.plan.titleAr : entry.plan.titleEn}
-                    </div>
-                  <div
-                    className={`text-[11px] font-mono tabular-nums ${
-                      isCurrent ? 'text-white/85' : 'text-[#5C554C] dark:text-[#BDB4A6]'
-                    }`}
-                  >
-                    {entry.budgetOmr} {currency} · {entry.totalDays} {t.unitDays}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        </form>
       )}
 
-      {/* Loading / Error / Empty */}
+      {/* Loading / Error */}
       {loading && (
-        <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-10 flex flex-col items-center justify-center text-center space-y-4">
-          <div className="w-10 h-10 rounded-full border-2 border-[#0E4D52]/20 dark:border-[#5DC2C9]/20 border-t-[#0E4D52] dark:border-t-[#5DC2C9] animate-spin" />
-          <p className="text-sm font-medium text-[#1D1B18] dark:text-[#F4EFE6]">{t.generating}</p>
+        <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-8 flex flex-col items-center justify-center text-center space-y-3">
+          <div className="w-9 h-9 rounded-full border-2 border-[#0E4D52]/20 border-t-[#0E4D52] dark:border-t-[#5DC2C9] animate-spin" />
+          <p className="text-xs sm:text-sm font-medium text-[#1D1B18] dark:text-[#F4EFE6]">
+            {t.generating}
+          </p>
         </div>
       )}
 
       {errorMsg && !loading && !isOffline && (
-        <div className="p-5 rounded-2xl bg-white dark:bg-[#151C1E] border border-red-300 dark:border-red-700/60 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 text-sm text-red-700 dark:text-red-300">
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#151C1E] border border-red-300 dark:border-red-700/60 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs sm:text-sm text-red-700 dark:text-red-300">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
           <button
             type="button"
-            disabled={isBudgetTooLow || isOffline}
-            onClick={() => runSadeeqPlanner()}
-            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
+            onClick={() => handleBuildPlan()}
+            className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
           >
             {t.generateBtn}
           </button>
         </div>
       )}
 
-      {!plan && !loading && (!errorMsg || isOffline) && (
-        <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-6 sm:p-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 pb-5">
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                <Sparkles className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
-                <span>{t.knownGemsHeading}</span>
-              </div>
-              <h3 className="font-display-serif text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                {t.emptyTitle}
-              </h3>
-              <p className="text-sm text-[#5C554C] dark:text-[#BDB4A6] max-w-2xl leading-relaxed">
-                {t.emptyDesc}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {OMAN_HIDDEN_GEMS.map((gem) => (
-              <button
-                key={gem.id}
-                type="button"
-                disabled={isBudgetTooLow || isOffline}
-                onClick={() =>
-                  runSadeeqPlanner(
-                    isAr
-                      ? `خطط لي رحلة لمدة ${totalDays} يوماً تشمل ${gem.nameAr} انطلاقاً من ${t.cities[startingCity]} مع تفاصيل الهدوء والازدحام والميزانية.`
-                      : `Build my ${totalDays}-day plan around ${gem.nameEn} from ${UI_COPY.en.planner.cities[startingCity]} with peaceful vs. crowded forecast and OMR budget.`
-                  )
-                }
-                className="text-start p-4 rounded-xl bg-[#FBF9F5] hover:bg-[#EFE9DF] border border-[#1D1B18]/10 dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:border-[#F4EFE6]/12 transition-colors space-y-1.5 disabled:opacity-50 cursor-pointer"
-              >
-                <div className="text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                  {isAr ? gem.nameAr : gem.nameEn}
-                </div>
-                <div className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                  {isAr ? gem.governorateAr : gem.governorateEn}
-                </div>
-                <div className="text-[11px] font-medium text-[#0E4D52] dark:text-[#5DC2C9]">
-                  {gem.peacefulDays}
-                </div>
-              </button>
-            ))}
-          </div>
-
-          {/* Offline Wadi & Desert Navigation Segments */}
-          <div className="pt-5 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                  <WifiOff className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
-                  <span>{t.offlineMapTitle}</span>
-                </div>
-                <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
-                  {t.offlineMapSubtitle}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {OFFLINE_MAP_SEGMENTS.map((segment) => {
-                const isSaved = downloadedSegmentIds.includes(segment.id);
-                return (
-                  <div
-                    key={segment.id}
-                    className="p-4 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 flex flex-col justify-between gap-3"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                          {isAr ? segment.nameAr : segment.nameEn}
-                        </div>
-                        {isSaved && (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0E4D52] dark:text-[#5DC2C9] shrink-0">
-                            <Check className="w-3.5 h-3.5" />
-                            <span>{t.savedOfflineLabel}</span>
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                        {isAr ? segment.terrainAr : segment.terrainEn} ·{' '}
-                        <span className="font-mono tabular-nums">
-                          {segment.distanceKm} km · {segment.waypoints.length} {t.waypointsCountLabel}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[#8B4E20] dark:text-[#E4B887]">
-                        {isAr ? segment.coverageNoteAr : segment.coverageNoteEn}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10">
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadGpx(segment)}
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{t.downloadGpxBtn}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadCard(segment)}
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-[#EFE9DF] border border-[#1D1B18]/15 text-[#1D1B18] dark:bg-[#151C1E] dark:hover:bg-[#222C30] dark:border-[#F4EFE6]/15 dark:text-[#F4EFE6] text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Map className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
-                        <span>{t.downloadOfflineCardBtn}</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Smart Combined Output */}
-      {plan && effectiveBudgetBreakdown && !loading && (
-        <div className="space-y-5">
-          {/* 0A. Visual Trip Progress Tracker & Share Trip Action */}
-          {tripProgress && (
-            <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/12 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                    <h3 className="font-display-serif text-xl sm:text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                      {t.progress.title}
-                    </h3>
-                    <span className="text-xs text-[#5C554C] dark:text-[#BDB4A6] font-mono tabular-nums">
-                      {tripProgress.confirmedItems} {t.progress.ofLabel} {tripProgress.totalItems}{' '}
-                      {t.progress.itemsLabel}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                    {t.progress.subtitle}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 shrink-0">
-                  <div className="flex items-center gap-2.5 text-xs font-mono tabular-nums">
-                    <span className="font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                      {tripProgress.confirmedItems} {t.progress.confirmedLabel}
-                    </span>
-                    <span aria-hidden="true" className="text-[#1D1B18]/25 dark:text-[#F4EFE6]/25">
-                      ·
-                    </span>
-                    <span className="font-medium text-[#8B4E20] dark:text-[#E4B887]">
-                      {tripProgress.pendingItems} {t.progress.pendingLabel}
-                    </span>
-                    <span aria-hidden="true" className="text-[#1D1B18]/25 dark:text-[#F4EFE6]/25">
-                      ·
-                    </span>
-                    <span className="text-base font-bold text-[#1D1B18] dark:text-[#F4EFE6]">
-                      {tripProgress.percent}%
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleShareTripClick}
-                    aria-expanded={sharePanelOpen}
-                    className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Share2 className="w-3.5 h-3.5" />
-                    <span>{t.shareTrip.btn}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Overall Progress Bar */}
-              <div
-                role="progressbar"
-                aria-valuenow={tripProgress.percent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label={t.progress.title}
-                className="h-2.5 w-full rounded-full bg-[#EFE9DF] dark:bg-[#0D1112] overflow-hidden"
-              >
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    tripProgress.percent === 100
-                      ? 'bg-emerald-600 dark:bg-emerald-400'
-                      : 'bg-[#0E4D52] dark:bg-[#5DC2C9]'
+      {/* 3. Main Workspace Sub-Tabs (One Idea Per Screen) */}
+      {(selectedPlaceId !== null || plan !== null) && !loading && (
+        <div className="space-y-4">
+          <div
+            role="tablist"
+            aria-label={guideName}
+            className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-2xl bg-[#EBE3D5]/80 dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12"
+          >
+            {(
+              [
+                { id: 'stops', label: ui.subtabs.stops, icon: MapPin },
+                { id: 'chat', label: ui.subtabs.chat, icon: MessageCircle },
+                { id: 'hunt', label: ui.subtabs.hunt, icon: Award },
+                { id: 'budget', label: ui.subtabs.budget, icon: Wallet },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeSubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  onClick={() => setActiveSubTab(tab.id)}
+                  className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white shadow-xs'
+                      : 'text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
                   }`}
-                  style={{ width: `${tripProgress.percent}%` }}
-                />
-              </div>
-
-              {/* Category Breakdown: Accommodation, Guides, Activities */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Accommodation */}
-                <div className="p-3.5 rounded-xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 bg-[#FBF9F5] dark:bg-[#1B2326] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                      <Hotel className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887] shrink-0" />
-                      <span>{t.progress.accommodationLabel}</span>
-                      <span className="font-mono tabular-nums text-[11px] font-medium text-[#5C554C] dark:text-[#BDB4A6]">
-                        {tripProgress.accommodationConfirmed ? '1/1' : '0/1'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6] leading-snug">
-                      {tripProgress.accommodationConfirmed
-                        ? t.progress.accommodationDoneHint
-                        : t.progress.accommodationPendingHint}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateProgressMeta((prev) => ({
-                        ...prev,
-                        accommodationConfirmed: !prev.accommodationConfirmed,
-                      }))
-                    }
-                    aria-pressed={tripProgress.accommodationConfirmed}
-                    className={`w-full sm:w-auto min-h-[36px] inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      tripProgress.accommodationConfirmed
-                        ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-700/50'
-                        : 'bg-white border border-[#1D1B18]/15 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 dark:text-[#F4EFE6] dark:hover:bg-[#222C30]'
-                    }`}
-                  >
-                    {tripProgress.accommodationConfirmed && <Check className="w-3 h-3" />}
-                    <span>
-                      {tripProgress.accommodationConfirmed
-                        ? t.progress.confirmedLabel
-                        : t.progress.markConfirmed}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{tab.label}</span>
+                  {tab.id === 'hunt' && (
+                    <span className="font-mono text-[10px] opacity-85">
+                      {unlockedHuntCount}/{JEBEL_AKHDAR_AL_AYN_PACK.huntStops.length}
                     </span>
-                  </button>
-                </div>
-
-                {/* Guides */}
-                <div className="p-3.5 rounded-xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 bg-[#FBF9F5] dark:bg-[#1B2326] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                      <UserCheck className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0" />
-                      <span>{t.progress.guidesLabel}</span>
-                      <span className="font-mono tabular-nums text-[11px] font-medium text-[#5C554C] dark:text-[#BDB4A6]">
-                        {tripProgress.guideConfirmed ? '1/1' : '0/1'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6] leading-snug">
-                      {tripProgress.isSelfGuided
-                        ? t.progress.guideSelfGuidedHint
-                        : tripProgress.isGuideBookedInTrip
-                          ? t.progress.guideBookedHint
-                          : tripProgress.guideConfirmed
-                            ? t.progress.guideConfirmedHint
-                            : t.progress.guidePendingHint}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={tripProgress.isSelfGuided || tripProgress.isGuideBookedInTrip}
-                    onClick={() =>
-                      updateProgressMeta((prev) => ({
-                        ...prev,
-                        guideConfirmed: !prev.guideConfirmed,
-                      }))
-                    }
-                    aria-pressed={tripProgress.guideConfirmed}
-                    className={`w-full sm:w-auto min-h-[36px] inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      tripProgress.guideConfirmed
-                        ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-700/50'
-                        : 'bg-white border border-[#1D1B18]/15 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 dark:text-[#F4EFE6] dark:hover:bg-[#222C30]'
-                    } ${
-                      tripProgress.isSelfGuided || tripProgress.isGuideBookedInTrip
-                        ? 'cursor-default opacity-90'
-                        : 'cursor-pointer'
-                    }`}
-                  >
-                    {tripProgress.guideConfirmed && <Check className="w-3 h-3" />}
-                    <span>
-                      {tripProgress.guideConfirmed
-                        ? t.progress.confirmedLabel
-                        : t.progress.markConfirmed}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Activities */}
-                <div className="p-3.5 rounded-xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 bg-[#FBF9F5] dark:bg-[#1B2326] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                      <Compass className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0" />
-                      <span>{t.progress.activitiesLabel}</span>
-                      <span className="font-mono tabular-nums text-[11px] font-medium text-[#5C554C] dark:text-[#BDB4A6]">
-                        {tripProgress.activitiesConfirmed}/{tripProgress.activitiesTotal}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6] font-mono tabular-nums leading-snug">
-                      {tripProgress.activitiesConfirmed} {t.progress.confirmedLabel} ·{' '}
-                      {tripProgress.activitiesPending} {t.progress.pendingLabel}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActivitiesDrawerOpen((prev) => !prev)}
-                    aria-expanded={activitiesDrawerOpen}
-                    className="w-full sm:w-auto min-h-[36px] inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-[#1D1B18]/15 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 dark:text-[#F4EFE6] dark:hover:bg-[#222C30] text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <span>{t.progress.manageActivitiesBtn}</span>
-                    {activitiesDrawerOpen ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {/* Expandable Activities Checklist */}
-              {activitiesDrawerOpen && (
-                <div className="pt-3 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                      {t.progress.activitiesLabel} ({tripProgress.activitiesConfirmed}/
-                      {tripProgress.activitiesTotal})
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateProgressMeta((prev) => ({
-                            ...prev,
-                            confirmedActivityKeys: tripProgress.activityEntries.map((a) => a.key),
-                          }))
-                        }
-                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#0E4D52]/10 hover:bg-[#0E4D52]/20 text-[#0E4D52] dark:bg-[#146B72]/30 dark:hover:bg-[#146B72]/45 dark:text-[#5DC2C9] text-[11px] font-semibold transition-colors cursor-pointer"
-                      >
-                        {t.progress.confirmAllBtn}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateProgressMeta((prev) => ({
-                            ...prev,
-                            confirmedActivityKeys: [],
-                          }))
-                        }
-                        className="min-h-[32px] px-2.5 py-1 rounded-lg border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 text-[#5C554C] dark:text-[#BDB4A6] hover:text-[#1D1B18] dark:hover:text-[#F4EFE6] text-[11px] font-medium transition-colors cursor-pointer"
-                      >
-                        {t.progress.resetActivitiesBtn}
-                      </button>
-                    </div>
-                  </div>
-
-                  {tripProgress.activityEntries.length === 0 ? (
-                    <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                      {t.progress.noActivitiesHint}
-                    </p>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                      {tripProgress.activityEntries.map((act) => {
-                        const confirmed = tripProgress.confirmedSet.has(act.key);
-                        return (
-                          <button
-                            key={act.key}
-                            type="button"
-                            onClick={() => handleToggleActivityConfirmed(act.key)}
-                            aria-pressed={confirmed}
-                            className={`text-start p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                              confirmed
-                                ? 'bg-emerald-50/80 border-emerald-300 text-emerald-950 dark:bg-emerald-950/40 dark:border-emerald-700/50 dark:text-emerald-100'
-                                : 'bg-[#FBF9F5] border-[#1D1B18]/10 text-[#1D1B18] hover:bg-[#EFE9DF]/70 dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#F4EFE6] dark:hover:bg-[#222C30]'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-[10px] font-mono tabular-nums text-[#5C554C] dark:text-[#BDB4A6]">
-                                {isAr ? `اليوم ${act.dayNumber}` : `Day ${act.dayNumber}`} ·{' '}
-                                {act.timeWindow}
-                              </div>
-                              <div className="text-xs font-medium truncate">
-                                {isAr ? act.titleAr : act.titleEn}
-                              </div>
-                            </div>
-                            <span
-                              className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                                confirmed
-                                  ? 'bg-emerald-600 border-emerald-600 text-white'
-                                  : 'border-[#1D1B18]/25 dark:border-[#F4EFE6]/25'
-                              }`}
-                            >
-                              {confirmed && <Check className="w-3 h-3" />}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
                   )}
-                </div>
-              )}
+                </button>
+              );
+            })}
+          </div>
 
-              {/* Inline Share Trip URL Panel */}
-              {sharePanelOpen && progressMeta.shareUrl && (
-                <div className="pt-3 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-2.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                        <Link2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>{t.shareTrip.panelTitle}</span>
-                      </div>
-                      <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                        {t.shareTrip.panelSubtitle}
-                      </p>
-                    </div>
+          {/* SUBTAB 1: Vertical Timeline of STOPS */}
+          {activeSubTab === 'stops' && (
+            <div className="space-y-4">
+              {!hasFourByFour && isJebelAkhdarActive && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-700/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-100">
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
+                    <span>{ui.checkpoint4x4Warning}</span>
+                  </span>
+                  {onNavigateTab && (
                     <button
                       type="button"
-                      onClick={() => setSharePanelOpen(false)}
-                      className="text-xs font-medium text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6] cursor-pointer"
+                      onClick={() => onNavigateTab('marketplace')}
+                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
                     >
-                      {t.shareTrip.closeBtn}
+                      <Car className="w-3.5 h-3.5" />
+                      <span>{ui.find4x4Btn}</span>
                     </button>
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <input
-                      type="text"
-                      readOnly
-                      dir="ltr"
-                      value={progressMeta.shareUrl}
-                      onFocus={(e) => e.currentTarget.select()}
-                      aria-label={t.shareTrip.panelTitle}
-                      className="flex-1 min-h-[40px] px-3 py-2 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] font-mono text-xs text-[#1D1B18] focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] dark:focus:ring-[#5DC2C9]"
-                    />
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handleCopyShareUrl}
-                        className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                          shareCopied
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white'
-                        }`}
-                      >
-                        {shareCopied ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        <span>{shareCopied ? t.shareTrip.copiedBtn : t.shareTrip.copyBtn}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleRegenerateShareUrl}
-                        className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[#1D1B18]/15 bg-white hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#151C1E] dark:hover:bg-[#222C30] dark:text-[#F4EFE6] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
-                        <span>{t.shareTrip.newLinkBtn}</span>
-                      </button>
-                    </div>
-                  </div>
+                  )}
                 </div>
               )}
-            </div>
-          )}
 
-          {/* 0B. Trip Weather Forecast (Open-Meteo 3-Day Summary for Plan Locations) */}
-          <TripWeatherForecastCard
-            lang={lang}
-            isOffline={isOffline}
-            gems={plan.recommendedGems}
-            excludedGemIds={excludedGemIds}
-            startingCity={startingCity}
-          />
-
-          {/* 1. Tailored Destinations & Peaceful vs. Crowded Forecast */}
-          <div className="space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h3 className="font-display-serif text-xl sm:text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                {t.gemsHeading}
-              </h3>
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                <a
-                  href={buildItineraryWhatsAppUrl(
-                    plan,
-                    effectiveBudgetBreakdown.total,
-                    totalDays,
-                    travelerRole,
-                    lang
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-emerald-700/35 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 dark:border-emerald-600/45 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70 dark:text-emerald-200 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                >
-                  <MessageCircle className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
-                  <span>{t.shareWhatsappBtn}</span>
-                </a>
-
-                <button
-                  type="button"
-                  onClick={() => setChecklistModalOpen(true)}
-                  className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[#B56E37]/40 bg-[#B56E37]/10 hover:bg-[#B56E37]/18 text-[#8B4E20] dark:border-[#E4B887]/40 dark:bg-[#B56E37]/20 dark:hover:bg-[#B56E37]/30 dark:text-[#E4B887] text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <ClipboardCheck className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'فحص جاهزية 4x4' : '4x4 Pre-Flight Checklist'}</span>
-                  <span className="font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-[#151C1E]/80 text-[11px]">
-                    {checklist4x4Ids.length}/{FOUR_BY_FOUR_CHECKLIST_ITEMS.length}
+              {/* Active Route Heading Card */}
+              <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display-serif text-lg sm:text-xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                    {plan
+                      ? isAr
+                        ? plan.titleAr
+                        : plan.titleEn
+                      : isAr
+                        ? JEBEL_AKHDAR_AL_AYN_PACK.placeAr
+                        : JEBEL_AKHDAR_AL_AYN_PACK.placeEn}
+                  </h3>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0E4D52] dark:text-[#5DC2C9]">
+                    <SunMedium className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
+                    <span>12:00 – 16:00</span>
                   </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleDownloadAllPlannedSegments(plan.recommendedGems)}
-                  className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{t.downloadAllOfflineBtn}</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              {plan.recommendedGems.map((gem) => {
-                const isExcluded = excludedGemIds.includes(gem.id);
-                const offlineSegment = resolveOfflineSegmentForGem(gem);
-                const isOfflineSaved = downloadedSegmentIds.includes(offlineSegment.id);
-                const gemCostTotal =
-                  gem.estimatedCostsOmr.fuelAndFourByFourOmr +
-                  gem.estimatedCostsOmr.guideCostOmr +
-                  gem.estimatedCostsOmr.entryOrLocalFeeOmr;
-
-                return (
-                  <article
-                    key={gem.id}
-                    className={`bg-white dark:bg-[#151C1E] rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-opacity ${
-                      isExcluded
-                        ? 'border-[#1D1B18]/10 dark:border-[#F4EFE6]/10 opacity-65'
-                        : 'border-[#1D1B18]/12 dark:border-[#F4EFE6]/12'
-                    }`}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-3 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                            <span className="inline-flex items-center gap-1 text-[#0E4D52] dark:text-[#5DC2C9] font-medium">
-                              <MapPin className="w-3 h-3" />
-                              <span>{isAr ? gem.governorateAr : gem.governorateEn}</span>
-                            </span>
-                            <span>·</span>
-                            <span className="inline-flex items-center gap-1">
-                              <Car className="w-3 h-3 text-[#B56E37] dark:text-[#E4B887]" />
-                              <span>{gem.fourByFourRequired ? t.fourByFourBadge : t.twoWdBadge}</span>
-                            </span>
-                          </div>
-                          <h4 className="font-display-serif text-xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                            {isAr ? gem.nameAr : gem.nameEn}
-                          </h4>
-                        </div>
-
-                        <div className="text-end shrink-0">
-                          <div className="font-mono tabular-nums text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                            {formatOmr(gemCostTotal)} {currency}
-                          </div>
-                          <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6] flex items-center justify-end gap-1">
-                            <Clock className="w-3 h-3" />
-                            <span>{gem.crowdForecast.bestTimeWindow}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <p className="text-xs text-[#1D1B18]/85 dark:text-[#F4EFE6]/85 leading-relaxed">
-                        {isAr ? gem.whyItFitsMoodAr : gem.whyItFitsMoodEn}
-                      </p>
-
-                      <div className="p-3 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 text-xs space-y-1">
-                        <div>
-                          <span className="font-semibold text-[#8B4E20] dark:text-[#E4B887]">
-                            {t.insiderTipLabel}:{' '}
-                          </span>
-                          <span className="text-[#1D1B18]/90 dark:text-[#F4EFE6]/90">
-                            {isAr ? gem.insiderTipAr : gem.insiderTipEn}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                          {isAr ? gem.accessNoteAr : gem.accessNoteEn}
-                        </div>
-                      </div>
-
-                      {/* Peaceful vs. Crowded Day Forecast */}
-                      <div className="space-y-2">
-                        <div className="p-2.5 rounded-xl bg-[#0E4D52]/6 border border-[#0E4D52]/20 dark:bg-[#146B72]/20 dark:border-[#5DC2C9]/30 space-y-0.5">
-                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                            <CalendarCheck2 className="w-3.5 h-3.5" />
-                            <span>{t.peacefulDaysLabel}</span>
-                          </div>
-                          <p className="text-xs text-[#1D1B18]/85 dark:text-[#F4EFE6]/85 leading-snug">
-                            {isAr
-                              ? gem.crowdForecast.bestPeacefulDaysAr
-                              : gem.crowdForecast.bestPeacefulDaysEn}
-                          </p>
-                        </div>
-
-                        <div className="p-2.5 rounded-xl bg-[#B56E37]/8 border border-[#B56E37]/25 dark:bg-[#B56E37]/20 dark:border-[#E4B887]/35 space-y-0.5">
-                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#8B4E20] dark:text-[#E4B887]">
-                            <Users className="w-3.5 h-3.5" />
-                            <span>{t.crowdedDaysLabel}</span>
-                          </div>
-                          <p className="text-xs text-[#1D1B18]/85 dark:text-[#F4EFE6]/85 leading-snug">
-                            {isAr
-                              ? gem.crowdForecast.peakCrowdedDaysAr
-                              : gem.crowdForecast.peakCrowdedDaysEn}
-                          </p>
-                        </div>
-                      </div>
-                      {/* Offline Map Segment Download */}
-                      <div className="p-3 rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-2">
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                            <WifiOff className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
-                            <span>
-                              <span className="font-mono tabular-nums">
-                                {offlineSegment.distanceKm} km · {offlineSegment.waypoints.length}{' '}
-                                {t.waypointsCountLabel}
-                              </span>
-                            </span>
-                          </span>
-                          {isOfflineSaved && (
-                            <span className="inline-flex items-center gap-1 font-medium text-[#0E4D52] dark:text-[#5DC2C9]">
-                              <Check className="w-3 h-3" />
-                              <span>{t.savedOfflineLabel}</span>
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6] leading-snug">
-                          {isAr ? offlineSegment.coverageNoteAr : offlineSegment.coverageNoteEn}
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadGpx(offlineSegment)}
-                            className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>{t.downloadGpxBtn}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadCard(offlineSegment)}
-                            className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-[#EFE9DF] border border-[#1D1B18]/15 text-[#1D1B18] dark:bg-[#151C1E] dark:hover:bg-[#222C30] dark:border-[#F4EFE6]/15 dark:text-[#F4EFE6] text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            <Map className="w-3 h-3 text-[#B56E37] dark:text-[#E4B887]" />
-                            <span>{t.downloadOfflineCardBtn}</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="pt-3 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 flex items-center justify-between gap-2">
-                      <div className="text-[11px] font-mono tabular-nums text-[#5C554C] dark:text-[#BDB4A6]">
-                        {t.fuelEstimateLabel} {formatOmr(gem.estimatedCostsOmr.fuelAndFourByFourOmr)} ·{' '}
-                        {t.guideEstimateLabel} {formatOmr(gem.estimatedCostsOmr.guideCostOmr)}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => toggleGemIncluded(gem.id)}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                          isExcluded
-                            ? 'bg-[#F6F2EA] text-[#5C554C] border border-[#1D1B18]/15 dark:bg-[#1B2326] dark:text-[#BDB4A6] dark:border-[#F4EFE6]/15'
-                            : 'bg-[#0E4D52]/10 text-[#0E4D52] border border-[#0E4D52]/25 dark:bg-[#146B72]/25 dark:text-[#5DC2C9] dark:border-[#5DC2C9]/35'
-                        }`}
-                      >
-                        {isExcluded ? t.excludeGemBtn : t.includeGemBtn}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 2. Itemized OMR Budget Breakdown + Guide Comparisons + Affiliate Bookings */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Budget Matrix */}
-            <div className="lg:col-span-5 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
-              <div className="space-y-1 border-b border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 pb-4">
-                <h3 className="font-display-serif text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                  {isAr ? plan.titleAr : plan.titleEn}
-                </h3>
-                <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
-                  {isAr ? plan.summaryAr : plan.summaryEn}
+                </div>
+                <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
+                  {plan
+                    ? isAr
+                      ? plan.sadeeqReplyAr
+                      : plan.sadeeqReplyEn
+                    : isAr
+                      ? JEBEL_AKHDAR_AL_AYN_PACK.introLineAr
+                      : JEBEL_AKHDAR_AL_AYN_PACK.introLineEn}
                 </p>
               </div>
 
-              <div className="space-y-3">
-                <div className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                  {t.breakdownTitle}
-                </div>
-                {membershipTier !== 'explorer' && (
-                  <div className="rounded-xl bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300 dark:border-emerald-700/50 px-3 py-2 flex items-start gap-2 text-[11px] font-medium text-emerald-950 dark:text-emerald-100">
-                    <Sparkles className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887] shrink-0 mt-0.5" />
-                    <span>
-                      {membershipTier === 'family'
-                        ? plusCopy.plannerBannerFamily
-                        : plusCopy.plannerBannerPlus}
-                    </span>
-                  </div>
-                )}
-                {(
-                  [
-                    ['accommodationOmr', effectiveBudgetBreakdown.accommodationOmr],
-                    ['fourByFourOmr', effectiveBudgetBreakdown.fourByFourOmr],
-                    ['campingGearOmr', effectiveBudgetBreakdown.campingGearOmr],
-                    ['tourGuideOmr', effectiveBudgetBreakdown.tourGuideOmr],
-                    ['baqalaFoodOmr', effectiveBudgetBreakdown.baqalaFoodOmr],
-                    ['activitiesAndEntryOmr', effectiveBudgetBreakdown.activitiesAndEntryOmr],
-                  ] as const
-                ).map(([key, amount]) => {
-                  const pct =
-                    effectiveBudgetBreakdown.total > 0
-                      ? Math.min(100, Math.round((amount / effectiveBudgetBreakdown.total) * 100))
-                      : 0;
-                  const rawAmount = effectiveBudgetBreakdown.rawByKey[key];
-                  const discRate = effectiveBudgetBreakdown.discountRateByKey[key];
-                  const hasDisc = discRate > 0 && rawAmount > amount;
+              {/* Vertical Timeline of STOPS */}
+              <div className="relative ps-5 sm:ps-6 space-y-3 before:content-[''] before:absolute before:top-4 before:bottom-4 before:start-2.5 sm:before:start-3 before:w-[2px] before:bg-[#0E4D52]/20 dark:before:bg-[#5DC2C9]/25">
+                {activeTimelineStops.map((stop) => {
+                  const isExpanded = expandedStopId === stop.id;
                   return (
-                    <div key={key} className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                        <span className="text-[#1D1B18] dark:text-[#F4EFE6] flex items-center gap-1.5 flex-wrap">
-                          <span>{t.categories[key]}</span>
-                          {hasDisc && (
-                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              -{Math.round(discRate * 100)}%
-                            </span>
-                          )}
-                        </span>
-                        <span className="font-mono tabular-nums font-semibold text-[#1D1B18] dark:text-[#F4EFE6] flex items-center gap-1.5 shrink-0">
-                          {hasDisc && (
-                            <span className="text-[11px] font-normal line-through text-[#8E8477]">
-                              {formatOmr(rawAmount)}
-                            </span>
-                          )}
-                          <span className={hasDisc ? 'text-emerald-700 dark:text-emerald-300' : ''}>
-                            {formatOmr(amount)} {currency}
+                    <div key={stop.id} className="relative">
+                      {/* Timeline Node Dot */}
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -start-[17px] sm:-start-[19px] top-4 w-3.5 h-3.5 rounded-full border-2 ${
+                          stop.category === 'shade'
+                            ? 'bg-[#B56E37] border-[#F6F2EA] dark:border-[#0D1112]'
+                            : 'bg-[#0E4D52] border-[#F6F2EA] dark:bg-[#5DC2C9] dark:border-[#0D1112]'
+                        }`}
+                      />
+
+                      <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 overflow-hidden">
+                        {/* Compact Stop Summary Row (icon + name + time + ONE short line) */}
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => {
+                            setExpandedStopId(isExpanded ? null : stop.id);
+                            setStopDetailTab('story');
+                          }}
+                          className="w-full text-start p-3.5 sm:p-4 flex items-start justify-between gap-3 hover:bg-[#FBF9F5] dark:hover:bg-[#1B2326]/70 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] flex items-center justify-center shrink-0 mt-0.5">
+                              <StopCategoryIcon category={stop.category} />
+                            </div>
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono text-[11px] font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                                  {stop.timeWindow}
+                                </span>
+                                {stop.isDraft && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200 text-[10px] font-semibold">
+                                    {ui.draftTag}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6] truncate">
+                                {isAr ? stop.nameAr : stop.nameEn}
+                              </div>
+                              <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6] line-clamp-1">
+                                {isAr ? stop.oneLineAr : stop.oneLineEn}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span className="text-[#5C554C] dark:text-[#BDB4A6] shrink-0 mt-1">
+                            {isExpanded ? (
+                              <ChevronUp className="w-4 h-4" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4" />
+                            )}
                           </span>
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-[#F6F2EA] dark:bg-[#0D1112] overflow-hidden">
-                        <div
-                          className="h-full bg-[#0E4D52] dark:bg-[#5DC2C9] rounded-full transition-all duration-300"
-                          style={{ width: `${pct}%` }}
-                        />
+                        </button>
+
+                        {/* Tap-to-Open Details: Story & Safety */}
+                        {isExpanded && (
+                          <div className="px-3.5 pb-4 pt-2 sm:px-4 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 space-y-3 bg-[#FBF9F5]/60 dark:bg-[#1B2326]/40">
+                            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#EFE9DF]/80 dark:bg-[#13191B]">
+                              <button
+                                type="button"
+                                onClick={() => setStopDetailTab('story')}
+                                className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                                  stopDetailTab === 'story'
+                                    ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white shadow-xs'
+                                    : 'text-[#5C554C] dark:text-[#BDB4A6]'
+                                }`}
+                              >
+                                <BookOpen className="w-3.5 h-3.5" />
+                                <span>{ui.storyTab}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setStopDetailTab('safety')}
+                                className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                                  stopDetailTab === 'safety'
+                                    ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white shadow-xs'
+                                    : 'text-[#5C554C] dark:text-[#BDB4A6]'
+                                }`}
+                              >
+                                <ShieldAlert className="w-3.5 h-3.5" />
+                                <span>{ui.safetyTab}</span>
+                              </button>
+                            </div>
+
+                            {stopDetailTab === 'story' ? (
+                              <p className="text-xs sm:text-sm text-[#1D1B18]/90 dark:text-[#F4EFE6]/90 leading-relaxed">
+                                {isAr ? stop.storyAr : stop.storyEn}
+                              </p>
+                            ) : (
+                              <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-950 dark:text-amber-100 leading-relaxed">
+                                {isAr ? stop.safetyTipAr : stop.safetyTipEn}
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
+                              <span className="inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                <span>
+                                  {ui.bestTimeLabel}: {isAr ? stop.bestTimeOfDayAr : stop.bestTimeOfDayEn}
+                                </span>
+                              </span>
+                              <span>
+                                {ui.sourceLabel}: {stop.source}
+                              </span>
+                            </div>
+
+                            {stop.providerType && (
+                              <div className="pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
+                                  {ui.askProviderHint}
+                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <a
+                                    href={buildProviderEnquiryWhatsAppHref(
+                                      isAr ? stop.nameAr : stop.nameEn,
+                                      isAr
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] text-white text-xs font-semibold whitespace-nowrap"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    <span>{ui.askProviderBtn}</span>
+                                    <ExternalLink className="w-3 h-3 opacity-80" />
+                                  </a>
+
+                                  {stop.providerType === 'fourByFour' && onNavigateTab && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onNavigateTab('marketplace')}
+                                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-white dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6] cursor-pointer"
+                                    >
+                                      <Car className="w-3.5 h-3.5 text-[#B56E37]" />
+                                      <span>{ui.find4x4Btn}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
                 })}
               </div>
 
-              <div className="pt-4 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-2">
-                {effectiveBudgetBreakdown.memberSavingsOmr > 0 && (
-                  <div className="flex items-center justify-between text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                    <span>{plusCopy.plannerSavingsLabel}</span>
-                    <span className="font-mono tabular-nums">
-                      -{formatOmr(effectiveBudgetBreakdown.memberSavingsOmr)} {currency}
-                    </span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between text-sm font-semibold">
-                  <span className="text-[#1D1B18] dark:text-[#F4EFE6]">{t.allocatedTotal}</span>
-                  <span className="font-mono tabular-nums text-lg text-[#0E4D52] dark:text-[#5DC2C9]">
-                    {formatOmr(effectiveBudgetBreakdown.total)} {currency}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                  <span>
-                    {effectiveBudgetBreakdown.difference >= 0 ? t.remainingBuffer : t.overBudgetNote}
-                  </span>
-                  <span
-                    className={`font-mono tabular-nums font-medium ${
-                      effectiveBudgetBreakdown.difference >= 0
-                        ? 'text-[#0E4D52] dark:text-[#5DC2C9]'
-                        : 'text-[#B56E37] dark:text-[#E4B887]'
-                    }`}
-                  >
-                    {formatOmr(Math.abs(effectiveBudgetBreakdown.difference))} {currency}
-                  </span>
-                </div>
-              </div>
-
-              {/* Stream 5 Quick Accommodation & Arrival Affiliates (tailored to exact OMR stay budget) */}
-              {(() => {
-                const nightlyOmr = Number(
-                  (effectiveBudgetBreakdown.accommodationOmr / Math.max(1, totalDays)).toFixed(3)
-                );
-                const destEn =
-                  plan.recommendedGems[0]?.nameEn ||
-                  UI_COPY.en.planner.cities[startingCity];
-                const links = buildHotelAffiliateLinks(destEn, nightlyOmr);
-                return (
-                  <div className="pt-4 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                        {isAr ? 'الإقامة والوصول (شركاء السفر)' : 'Accommodation & Arrival Partners'}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-[#B56E37]/12 text-[#8B4E20] dark:bg-[#B56E37]/25 dark:text-[#E4B887] text-[10px] font-semibold">
-                        {isAr ? 'عمولة ٤٪–٨٪' : '4%–8% Commission'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                      {isAr
-                        ? `هدف الإقامة: ~${formatOmr(nightlyOmr)} ر.ع/ليلة لـ ${destEn}`
-                        : `Target stay: ~${formatOmr(nightlyOmr)} OMR/night near ${destEn}`}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <a
-                        href={links.bookingUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full sm:w-auto min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-[11px] font-semibold transition-colors text-center sm:whitespace-nowrap"
-                      >
-                        <Hotel className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {isAr
-                            ? 'قارن الإقامة (Booking.com / Agoda)'
-                            : 'Compare Stays on Booking.com / Agoda'}
-                        </span>
-                        <ExternalLink className="w-3 h-3 opacity-80 shrink-0" />
-                      </a>
-                      <a
-                        href={links.flightsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full sm:w-auto min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#B56E37]/35 bg-[#B56E37]/10 hover:bg-[#B56E37]/18 text-[#8B4E20] dark:border-[#E4B887]/35 dark:bg-[#B56E37]/20 dark:hover:bg-[#B56E37]/30 dark:text-[#E4B887] text-[11px] font-semibold transition-colors text-center sm:whitespace-nowrap"
-                      >
-                        <Plane className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {isAr ? 'فحص رحلات مسقط/صلالة' : 'Check Muscat/Salalah Flights'}
-                        </span>
-                      </a>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Specialized Licensed Guide Matcher + Expandable Pre-Arrival Partner Bookings */}
-            <div className="lg:col-span-7 space-y-5">
-              <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-5 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                      {isAr ? 'المرشدون العُمانيون المرخصون' : 'Licensed Omani Guide Matcher'}
-                    </h3>
-                    <span className="px-2 py-0.5 rounded bg-[#0E4D52]/10 text-[#0E4D52] dark:bg-[#146B72]/30 dark:text-[#5DC2C9] text-[10px] font-semibold">
-                      {isAr ? 'عمولة إحالة ١٥٪' : '15% Referral Commission'}
-                    </span>
-                  </div>
-
+              {/* Collapsed Multi-day Schedule & Rating Expander */}
+              {plan && effectiveBudgetBreakdown && (
+                <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 overflow-hidden">
                   <button
                     type="button"
-                    onClick={() =>
-                      setSelectedGuideId(
-                        selectedGuideId === 'self-guided' ? recommendedSpecGuideId : 'self-guided'
-                      )
-                    }
-                    className={`min-h-[30px] px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-                      selectedGuideId === 'self-guided'
-                        ? 'bg-[#0E4D52] border-[#0E4D52] text-white dark:bg-[#146B72]'
-                        : 'bg-[#FBF9F5] border-[#1D1B18]/12 text-[#5C554C] hover:text-[#1D1B18] dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#BDB4A6]'
-                    }`}
+                    aria-expanded={fullScheduleOpen}
+                    onClick={() => setFullScheduleOpen((prev) => !prev)}
+                    className="w-full p-4 flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9] hover:bg-[#FBF9F5] dark:hover:bg-[#1B2326] cursor-pointer"
                   >
-                    {isAr ? 'رحلة ذاتية بدون مرشد (0.000)' : 'Self-Guided (0.000 OMR)'}
+                    <span className="inline-flex items-center gap-2">
+                      <CalendarCheck2 className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                      <span>{ui.fullScheduleBtn}</span>
+                    </span>
+                    {fullScheduleOpen ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
                   </button>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {SPECIALIZED_OMANI_GUIDES.map((guide) => {
-                    const isSelected = activeSpecGuide?.id === guide.id;
-                    const isRouteMatch = guide.id === recommendedSpecGuideId;
-                    return (
-                      <button
-                        key={guide.id}
-                        type="button"
-                        onClick={() => setSelectedGuideId(guide.id)}
-                        className={`text-start p-3 rounded-xl border transition-colors flex flex-col justify-between gap-2 cursor-pointer ${
-                          isSelected
-                            ? 'border-[#0E4D52] bg-[#0E4D52]/6 dark:border-[#5DC2C9] dark:bg-[#146B72]/25'
-                            : 'border-[#1D1B18]/10 bg-[#FBF9F5] hover:bg-[#EFE9DF]/60 dark:border-[#F4EFE6]/12 dark:bg-[#1B2326] dark:hover:bg-[#222C30]'
-                        }`}
-                      >
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                              <ShieldCheck className="w-3 h-3 shrink-0" />
-                              <span>{isAr ? guide.licenseBadgeAr : guide.licenseBadgeEn}</span>
-                            </span>
-                            {isRouteMatch && (
-                              <span className="px-1.5 py-0.5 rounded bg-[#B56E37]/15 text-[#8B4E20] dark:bg-[#B56E37]/25 dark:text-[#E4B887] text-[10px] font-semibold whitespace-nowrap">
-                                {isAr ? 'الأنسب للمسار' : 'Route Match'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs sm:text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                            {isAr ? guide.titleAr : guide.titleEn}
-                          </div>
-                          <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6] leading-snug line-clamp-2">
-                            {isAr ? guide.specialtyAr : guide.specialtyEn}
-                          </p>
-                        </div>
-
-                        <div className="pt-2 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 flex items-center justify-between gap-2 w-full">
-                          <span className="font-mono tabular-nums text-xs sm:text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                            {formatOmr(guide.dailyRateOmr)} {currency}
-                            <span className="text-[10px] font-normal text-[#5C554C] dark:text-[#BDB4A6]">
-                              {' '}
-                              {t.perDay}
-                            </span>
-                          </span>
-                          <span className="text-[11px] font-medium text-[#0E4D52] dark:text-[#5DC2C9]">
-                            {isSelected ? t.selectedGuide : t.selectGuide}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {activeSpecGuide && (() => {
-                  const guideBookingId = `partner-guide-${activeSpecGuide.id}`;
-                  const isGuideBooked = tripItems.some((item) => item.id === guideBookingId);
-                  const rawGuideTotal = Number((activeSpecGuide.dailyRateOmr * totalDays).toFixed(3));
-                  const guideRateDiscount =
-                    membershipTier === 'plus' || membershipTier === 'family' ? 0.15 : 0;
-                  const finalGuideTotal = Number(
-                    (rawGuideTotal * (1 - guideRateDiscount)).toFixed(3)
-                  );
-
-                  return (
-                    <div className="pt-2.5 border-t border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 flex flex-wrap items-center justify-between gap-3">
-                      <div className="text-xs">
-                        <span className="font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                          {isAr ? activeSpecGuide.guideNameAr : activeSpecGuide.guideNameEn}
-                        </span>
-                        <span className="text-[#5C554C] dark:text-[#BDB4A6]">
-                          {' '}
-                          · {isAr ? activeSpecGuide.languagesAr : activeSpecGuide.languagesEn} ·{' '}
-                        </span>
-                        <span className="font-mono tabular-nums font-bold text-[#0E4D52] dark:text-[#5DC2C9]">
-                          {formatOmr(finalGuideTotal)} {currency}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onAddBookingToPlan({
-                            id: guideBookingId,
-                            type: 'booking',
-                            titleEn: `${activeSpecGuide.titleEn} — ${activeSpecGuide.guideNameEn} (${totalDays}d)`,
-                            titleAr: `${activeSpecGuide.titleAr} — ${activeSpecGuide.guideNameAr} (${totalDays} يوم)`,
-                            subtitleEn: `${activeSpecGuide.licenseBadgeEn} · ${activeSpecGuide.commissionLabelEn}`,
-                            subtitleAr: `${activeSpecGuide.licenseBadgeAr} · ${activeSpecGuide.commissionLabelAr}`,
-                            priceOmr: finalGuideTotal,
-                            originalPriceOmr: rawGuideTotal,
-                          })
-                        }
-                        className={`min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                          isGuideBooked
-                            ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-700/50'
-                            : 'bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white'
-                        }`}
-                      >
-                        {isGuideBooked ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <UserCheck className="w-3.5 h-3.5" />
-                        )}
-                        <span>
-                          {isGuideBooked
-                            ? isAr
-                              ? 'تم حجز المرشد في الخطة'
-                              : 'Guide Reserved in Plan'
-                            : isAr
-                              ? 'احجز المرشد عبر شريك سفر'
-                              : 'Book Guide via Safar Partner'}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <PreArrivalPartnerBookings
-                lang={lang}
-                membershipTier={membershipTier}
-                totalDays={totalDays}
-                hasFourByFourNeeded={
-                  hasFourByFour || plan.recommendedGems.some((g) => g.fourByFourRequired)
-                }
-                gems={plan.recommendedGems}
-                accommodationBudgetOmr={effectiveBudgetBreakdown.accommodationOmr}
-                tripItems={tripItems}
-                onAddBookingToPlan={onAddBookingToPlan}
-                onSyncRentalEstimate={(newRentalTotalOmr, requires4x4) => {
-                  setVehiclePlan(requires4x4 ? 'rental_4x4' : 'rental_2wd');
-                  setRentalCostInput(String(Math.round(newRentalTotalOmr)));
-                }}
-              />
-            </div>
-          </div>
-
-          {/* 3. Day-by-Day / Phased Heat-Aware Schedule */}
-          <div className="space-y-3.5">
-            <h3 className="font-display-serif text-xl sm:text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-              {t.scheduleTitle}
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {plan.days.map((day) => (
-                <div
-                  key={day.dayNumber}
-                  className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4"
-                >
-                  <div className="flex items-start justify-between gap-4 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
-                    <div className="space-y-1">
-                      <div className="text-xs font-medium text-[#B56E37] dark:text-[#E4B887]">
-                        {totalDays <= 7
-                          ? isAr
-                            ? `اليوم ${day.dayNumber}`
-                            : `Day ${day.dayNumber}`
-                          : isAr
-                            ? `المرحلة ${day.dayNumber}`
-                            : `Phase ${day.dayNumber}`}{' '}
-                        · {isAr ? day.regionAr : day.regionEn}
-                      </div>
-                      <h4 className="text-base sm:text-lg font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                        {isAr ? day.themeAr : day.themeEn}
-                      </h4>
-                      <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                        <span className="text-[#0E4D52] dark:text-[#5DC2C9] font-medium">
-                          {isAr ? day.peacefulDaysAr : day.peacefulDaysEn}
-                        </span>
-                        <span className="mx-1.5">·</span>
-                        <span>{isAr ? day.crowdedDaysAr : day.crowdedDaysEn}</span>
-                      </div>
-                    </div>
-                    <div className="font-mono tabular-nums text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9] shrink-0">
-                      {formatOmr(day.estimatedDayCostOmr)} {currency}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    {day.activities.map((act, idx) => {
-                      const actKey = `d${day.dayNumber}-a${idx}`;
-                      const isActConfirmed = Boolean(tripProgress?.confirmedSet.has(actKey));
-                      return (
-                        <div
-                          key={idx}
-                          className={`p-3 rounded-xl border space-y-1.5 ${
-                            act.isMiddayShaded
-                              ? 'bg-[#0E4D52]/6 border-[#0E4D52]/25 dark:bg-[#146B72]/20 dark:border-[#5DC2C9]/35'
-                              : 'bg-[#FBF9F5] border-[#1D1B18]/8 dark:bg-[#1B2326] dark:border-[#F4EFE6]/10'
-                          }`}
+                  {fullScheduleOpen && (
+                    <div className="p-4 pt-2 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={buildItineraryWhatsAppUrl(
+                            plan,
+                            effectiveBudgetBreakdown.total,
+                            totalDays,
+                            travelerRole,
+                            lang
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-emerald-700/35 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 text-xs font-semibold"
                         >
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-mono tabular-nums font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                              {act.timeWindow}
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono tabular-nums text-[#5C554C] dark:text-[#BDB4A6]">
-                                {formatOmr(act.estimatedCostOmr)} {currency}
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>{t.shareWhatsappBtn}</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadAllPlannedSegments(plan.recommendedGems)}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{t.downloadAllOfflineBtn}</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {plan.days.map((day) => (
+                          <div
+                            key={day.dayNumber}
+                            className="p-4 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-3"
+                          >
+                            <div className="flex items-start justify-between gap-2 border-b border-[#1D1B18]/8 pb-2">
+                              <div>
+                                <div className="text-[11px] font-medium text-[#B56E37] dark:text-[#E4B887]">
+                                  {isAr ? `اليوم ${day.dayNumber}` : `Day ${day.dayNumber}`} ·{' '}
+                                  {isAr ? day.regionAr : day.regionEn}
+                                </div>
+                                <div className="text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                                  {isAr ? day.themeAr : day.themeEn}
+                                </div>
+                              </div>
+                              <span className="font-mono text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                                {formatOmr(day.estimatedDayCostOmr)} {currency}
                               </span>
+                            </div>
+
+                            <div className="space-y-2">
+                              {day.activities.map((act, idx) => {
+                                const actKey = `d${day.dayNumber}-a${idx}`;
+                                const isActConfirmed = Boolean(tripProgress?.confirmedSet.has(actKey));
+                                return (
+                                  <div
+                                    key={idx}
+                                    className="p-2.5 rounded-lg bg-white dark:bg-[#151C1E] border border-[#1D1B18]/8 space-y-1"
+                                  >
+                                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                                      <span className="font-mono font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                                        {act.timeWindow}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleActivityConfirmed(actKey)}
+                                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
+                                          isActConfirmed
+                                            ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
+                                            : 'border border-[#1D1B18]/15 text-[#5C554C] dark:text-[#BDB4A6]'
+                                        }`}
+                                      >
+                                        {isActConfirmed ? t.progress.confirmedLabel : t.progress.markConfirmed}
+                                      </button>
+                                    </div>
+                                    <div className="text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                                      {isAr ? act.titleAr : act.titleEn}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Rate My Trip */}
+                      <div className="pt-3 border-t border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-3">
+                        <div className="text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                          {t.rating.title}
+                        </div>
+                        {existingPlanRating && !ratingEditing ? (
+                          <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#0E4D52]/8 text-xs">
+                            <span className="font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                              {existingPlanRating.rating}/5 ★ — {t.rating.savedBadge}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setRatingEditing(true)}
+                              className="underline font-medium cursor-pointer"
+                            >
+                              {t.rating.editBtn}
+                            </button>
+                          </div>
+                        ) : (
+                          <form onSubmit={handleSubmitTripRating} className="space-y-2.5">
+                            <div className="flex items-center gap-1" onMouseLeave={() => setHoverStars(0)}>
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <button
+                                  key={star}
+                                  type="button"
+                                  onMouseEnter={() => setHoverStars(star)}
+                                  onClick={() => {
+                                    setRatingStars(star);
+                                    setRatingError(null);
+                                  }}
+                                  aria-label={`${star} / 5`}
+                                  className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg cursor-pointer"
+                                >
+                                  <Star
+                                    className={`w-5 h-5 ${
+                                      star <= (hoverStars || ratingStars)
+                                        ? 'text-[#B56E37] fill-[#B56E37] dark:text-[#E4B887] dark:fill-[#E4B887]'
+                                        : 'text-[#1D1B18]/25 dark:text-[#F4EFE6]/25'
+                                    }`}
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="text"
+                                value={ratingComment}
+                                onChange={(e) => setRatingComment(e.target.value)}
+                                placeholder={t.rating.commentPlaceholder}
+                                className="flex-1 min-h-[40px] px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs"
+                              />
                               <button
-                                type="button"
-                                onClick={() => handleToggleActivityConfirmed(actKey)}
-                                aria-pressed={isActConfirmed}
-                                className={`min-h-[28px] inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                                  isActConfirmed
-                                    ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-700/50'
-                                    : 'bg-white border border-[#1D1B18]/15 text-[#5C554C] hover:text-[#1D1B18] dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
-                                }`}
+                                type="submit"
+                                className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
                               >
-                                {isActConfirmed && <Check className="w-3 h-3" />}
-                                <span>
-                                  {isActConfirmed
-                                    ? t.progress.confirmedLabel
-                                    : t.progress.markConfirmed}
-                                </span>
+                                {t.rating.submitBtn}
                               </button>
                             </div>
-                          </div>
-                          {act.isMiddayShaded && (
-                            <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#0E4D52] dark:text-[#5DC2C9]">
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>{t.shadeBadge}</span>
-                            </div>
-                          )}
-                          <div className="text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                            {isAr ? act.titleAr : act.titleEn}
-                          </div>
-                          <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
-                            {isAr ? act.descriptionAr : act.descriptionEn}
-                          </p>
-                          <div className="text-[11px] text-[#8B4E20] dark:text-[#E4B887] pt-0.5">
-                            {isAr ? act.heatSafetyNoteAr : act.heatSafetyNoteEn}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                            {ratingError && (
+                              <p className="text-xs text-red-600 dark:text-red-400">{ratingError}</p>
+                            )}
+                          </form>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 4. Rate My Trip Section */}
-          <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
-              <div className="space-y-0.5">
-                <h3 className="font-display-serif text-xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                  {t.rating.title}
-                </h3>
-                <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">{t.rating.subtitle}</p>
-              </div>
-              {existingPlanRating && !ratingEditing && (
-                <button
-                  type="button"
-                  onClick={() => setRatingEditing(true)}
-                  className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 text-xs font-medium text-[#1D1B18] dark:text-[#F4EFE6] hover:bg-[#F6F2EA] dark:hover:bg-[#1B2326] self-start sm:self-auto cursor-pointer"
-                >
-                  {t.rating.editBtn}
-                </button>
               )}
-            </div>
 
-            {existingPlanRating && !ratingEditing ? (
-              <div className="p-3.5 rounded-xl bg-[#0E4D52]/6 dark:bg-[#146B72]/20 border border-[#0E4D52]/20 dark:border-[#5DC2C9]/30 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{t.rating.savedBadge}</span>
+              {/* Saved Offline Trips Switcher */}
+              {savedHistory.length > 0 && (
+                <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                    <BookmarkCheck className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                    <span>{t.savedPlansHeading}</span>
                   </div>
-                  <div className="flex items-center gap-0.5" aria-label={`${existingPlanRating.rating} / 5`}>
-                    {[1, 2, 3, 4, 5].map((s) => (
-                      <Star
-                        key={s}
-                        className={`w-4 h-4 ${
-                          s <= existingPlanRating.rating
-                            ? 'text-[#B56E37] fill-[#B56E37] dark:text-[#E4B887] dark:fill-[#E4B887]'
-                            : 'text-[#1D1B18]/20 dark:text-[#F4EFE6]/20'
+                  <div className="flex flex-wrap gap-2">
+                    {savedHistory.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => handleLoadSavedPlan(entry)}
+                        className={`px-3 py-1.5 rounded-xl border text-xs text-start cursor-pointer ${
+                          plan?.titleEn === entry.plan.titleEn
+                            ? 'bg-[#0E4D52] border-[#0E4D52] text-white font-semibold'
+                            : 'bg-[#FBF9F5] border-[#1D1B18]/12 text-[#1D1B18] dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#F4EFE6]'
                         }`}
-                      />
+                      >
+                        <div className="truncate max-w-[200px]">
+                          {isAr ? entry.plan.titleAr : entry.plan.titleEn}
+                        </div>
+                      </button>
                     ))}
                   </div>
                 </div>
-                {existingPlanRating.comment && (
-                  <p className="text-xs text-[#1D1B18]/85 dark:text-[#F4EFE6]/85 leading-relaxed">
-                    “{existingPlanRating.comment}”
-                  </p>
+              )}
+            </div>
+          )}
+
+          {/* SUBTAB 2: Ask Sadeeqti Chat (Internet required, 15/day limit) */}
+          {activeSubTab === 'chat' && (
+            <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <SadeeqtiAvatar size="sm" lang={lang} />
+                  <div>
+                    <h3 className="text-sm sm:text-base font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                      {ui.chatTitle}
+                    </h3>
+                  </div>
+                </div>
+                <span className="font-mono text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#F6F2EA] dark:bg-[#1B2326] text-[#0E4D52] dark:text-[#5DC2C9]">
+                  {remainingChats}/{DAILY_CHAT_LIMIT} {ui.chatRemainingLabel}
+                </span>
+              </div>
+
+              {isOffline && (
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-700/60 flex items-center gap-2 text-xs text-amber-950 dark:text-amber-100">
+                  <WifiOff className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-300" />
+                  <span>{ui.chatOfflineNotice}</span>
+                </div>
+              )}
+
+              {!isOffline && remainingChats <= 0 && (
+                <div className="p-3.5 rounded-xl bg-[#B56E37]/10 border border-[#B56E37]/30 text-xs text-[#8B4E20] dark:text-[#E4B887]">
+                  {ui.chatLimitReached}
+                </div>
+              )}
+
+              <div className="space-y-2.5 max-h-[260px] overflow-y-auto pe-1">
+                {chatMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`p-3 rounded-xl text-xs sm:text-sm leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-[#0E4D52] text-white ms-8'
+                        : 'bg-[#FBF9F5] border border-[#1D1B18]/10 text-[#1D1B18] dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#F4EFE6] me-6'
+                    }`}
+                  >
+                    {isAr ? msg.textAr : msg.textEn}
+                  </div>
+                ))}
+                {chatLoading && (
+                  <div className="p-3 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] text-xs text-[#5C554C] dark:text-[#BDB4A6] me-8">
+                    ...
+                  </div>
                 )}
               </div>
-            ) : (
-              <form onSubmit={handleSubmitTripRating} className="space-y-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <div
-                    className="flex items-center gap-1"
-                    onMouseLeave={() => setHoverStars(0)}
-                  >
-                    {[1, 2, 3, 4, 5].map((star) => {
-                      const active = star <= (hoverStars || ratingStars);
-                      return (
-                        <button
-                          key={star}
-                          type="button"
-                          onMouseEnter={() => setHoverStars(star)}
-                          onClick={() => {
-                            setRatingStars(star);
-                            setRatingError(null);
-                          }}
-                          aria-label={`${star} / 5 — ${t.rating.starLabels[star - 1]}`}
-                          aria-pressed={ratingStars === star}
-                          className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl hover:bg-[#F6F2EA] dark:hover:bg-[#1B2326] transition-transform active:scale-95 cursor-pointer"
-                        >
-                          <Star
-                            className={`w-6 h-6 transition-colors ${
-                              active
-                                ? 'text-[#B56E37] fill-[#B56E37] dark:text-[#E4B887] dark:fill-[#E4B887]'
-                                : 'text-[#1D1B18]/25 dark:text-[#F4EFE6]/25'
-                            }`}
-                          />
-                        </button>
-                      );
-                    })}
+
+              <form onSubmit={handleSendAskSadeeqti} className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  disabled={isOffline || remainingChats <= 0 || chatLoading}
+                  placeholder={ui.chatInputPlaceholder}
+                  className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs sm:text-sm text-[#1D1B18] dark:text-[#F4EFE6] disabled:opacity-55"
+                />
+                <button
+                  type="submit"
+                  disabled={isOffline || remainingChats <= 0 || chatLoading || !chatInput.trim()}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] text-white text-xs sm:text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5 rtl:rotate-180" />
+                  <span>{ui.chatSendBtn}</span>
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* SUBTAB 3: Heritage Hunt (Jebel Akhdar & Al Ayn) */}
+          {activeSubTab === 'hunt' && (
+            <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Award className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                    <h3 className="font-display-serif text-lg sm:text-xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                      {isAr ? JEBEL_AKHDAR_AL_AYN_PACK.huntTitleAr : JEBEL_AKHDAR_AL_AYN_PACK.huntTitleEn}
+                    </h3>
                   </div>
-                  {(hoverStars || ratingStars) > 0 && (
-                    <span className="text-xs font-semibold text-[#8B4E20] dark:text-[#E4B887]">
-                      {t.rating.starLabels[(hoverStars || ratingStars) - 1]}
-                    </span>
-                  )}
+                  <p className="text-xs font-medium text-[#0E4D52] dark:text-[#5DC2C9]">
+                    {isAr ? JEBEL_AKHDAR_AL_AYN_PACK.huntMottoAr : JEBEL_AKHDAR_AL_AYN_PACK.huntMottoEn}
+                  </p>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                  <input
-                    type="text"
-                    value={ratingComment}
-                    onChange={(e) => setRatingComment(e.target.value)}
-                    placeholder={t.rating.commentPlaceholder}
-                    className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] text-xs sm:text-sm text-[#1D1B18] placeholder:text-[#5C554C]/70 focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] dark:placeholder:text-[#BDB4A6]/60 dark:focus:ring-[#5DC2C9]"
-                  />
+                <div className="text-end shrink-0">
+                  <div className="font-mono text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                    {unlockedHuntCount}/{JEBEL_AKHDAR_AL_AYN_PACK.huntStops.length} {ui.huntStampsCounter}
+                  </div>
+                  <div className="font-mono text-[11px] text-[#8B4E20] dark:text-[#E4B887]">
+                    {UI_COPY[lang].home.games.explorerScoreLabel}: {explorerScore} {ui.huntPointsLabel}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {JEBEL_AKHDAR_AL_AYN_PACK.huntStops.map((stop) => {
+                  const unlocked = heritageStamps.some((s) => s.stopId === stop.id);
+                  const gpsFeedback = gpsStatusByStop[stop.id];
+                  const checkingGps = gpsCheckingStopId === stop.id;
+                  return (
+                    <article
+                      key={stop.id}
+                      className={`p-4 rounded-2xl border space-y-3 ${
+                        unlocked
+                          ? 'bg-emerald-50/50 border-emerald-300 dark:bg-emerald-950/30 dark:border-emerald-700/50'
+                          : 'bg-[#FBF9F5] border-[#1D1B18]/10 dark:bg-[#1B2326] dark:border-[#F4EFE6]/12'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="font-mono font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                              #{stop.order}
+                            </span>
+                            {stop.isDraft && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200 text-[10px] font-semibold">
+                                {ui.draftTag}
+                              </span>
+                            )}
+                            <span className="font-mono text-[#8B4E20] dark:text-[#E4B887]">
+                              +{stop.points} {ui.huntPointsLabel}
+                            </span>
+                          </div>
+                          <h4 className="text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                            {isAr ? stop.nameAr : stop.nameEn}
+                          </h4>
+                        </div>
+
+                        {unlocked && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-semibold shrink-0">
+                            <Check className="w-3 h-3" />
+                            <span>{ui.huntUnlockedBadge}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
+                        {isAr ? stop.clueAr : stop.clueEn}
+                      </p>
+
+                      {unlocked ? (
+                        <div className="pt-2 border-t border-emerald-200 dark:border-emerald-800/40 space-y-2">
+                          <div className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                            {isAr ? stop.stampTitleAr : stop.stampTitleEn}
+                          </div>
+                          <p className="text-xs text-[#1D1B18]/90 dark:text-[#F4EFE6]/90 leading-relaxed">
+                            {isAr ? stop.storyAr : stop.storyEn}
+                          </p>
+                          <div className="p-2.5 rounded-lg bg-white/80 dark:bg-[#151C1E] text-[11px] text-[#8B4E20] dark:text-[#E4B887]">
+                            {isAr ? stop.safetyTipAr : stop.safetyTipEn}
+                          </div>
+                          <div className="text-[10px] text-[#5C554C] dark:text-[#BDB4A6]">
+                            {ui.sourceLabel}: {stop.source}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={checkingGps}
+                              onClick={() => handleCheckGpsForHuntStop(stop)}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-white hover:bg-[#EFE9DF] dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 text-xs font-semibold cursor-pointer"
+                            >
+                              <LocateFixed className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9]" />
+                              <span>{checkingGps ? '...' : ui.huntCheckGpsBtn}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleUnlockHuntStop(stop, 'manual')}
+                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] text-white text-xs font-semibold cursor-pointer"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{ui.huntImHereBtn}</span>
+                            </button>
+                          </div>
+
+                          {gpsFeedback && (
+                            <p className="text-[11px] text-[#8B4E20] dark:text-[#E4B887]">
+                              {gpsFeedback}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* SUBTAB 4: Budget & Gear (Trip Progress, Weather Forecast, OMR Matrix, Guides, Partner Enquiries, Offline GPX) */}
+          {activeSubTab === 'budget' && (
+            <div className="space-y-5">
+              {!plan || !effectiveBudgetBreakdown ? (
+                <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-6 text-center space-y-3">
+                  <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6]">
+                    {t.emptyDesc}
+                  </p>
                   <button
-                    type="submit"
-                    className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                    type="button"
+                    onClick={() => handleBuildPlan()}
+                    className="min-h-[42px] px-5 py-2 rounded-xl bg-[#0E4D52] text-white text-xs sm:text-sm font-semibold cursor-pointer"
                   >
-                    <Star className="w-3.5 h-3.5 fill-current text-[#E4B887]" />
-                    <span>
-                      {existingPlanRating ? t.rating.updateBtn : t.rating.submitBtn}
-                    </span>
+                    {t.generateBtn}
                   </button>
                 </div>
+              ) : (
+                <>
+                  {/* Trip Progress & Share Trip */}
+                  {tripProgress && (
+                    <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/12 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-display-serif text-lg sm:text-xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                              {t.progress.title}
+                            </h3>
+                            <span className="text-xs font-mono tabular-nums text-[#5C554C] dark:text-[#BDB4A6]">
+                              {tripProgress.confirmedItems}/{tripProgress.totalItems} ({tripProgress.percent}%)
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
+                            {t.progress.subtitle}
+                          </p>
+                        </div>
 
-                {ratingError && (
-                  <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
-                    {ratingError}
-                  </p>
-                )}
-              </form>
-            )}
+                        <button
+                          type="button"
+                          onClick={handleShareTripClick}
+                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>{t.shareTrip.btn}</span>
+                        </button>
+                      </div>
+
+                      <div className="h-2 w-full rounded-full bg-[#EFE9DF] dark:bg-[#0D1112] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#0E4D52] dark:bg-[#5DC2C9] transition-all duration-300"
+                          style={{ width: `${tripProgress.percent}%` }}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateProgressMeta((prev) => ({
+                              ...prev,
+                              accommodationConfirmed: !prev.accommodationConfirmed,
+                            }))
+                          }
+                          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer ${
+                            tripProgress.accommodationConfirmed
+                              ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
+                              : 'bg-[#FBF9F5] border-[#1D1B18]/10 dark:bg-[#1B2326]'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Hotel className="w-3.5 h-3.5 text-[#B56E37]" />
+                            <span>{t.progress.accommodationLabel}</span>
+                          </span>
+                          <span>{tripProgress.accommodationConfirmed ? '1/1' : '0/1'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={tripProgress.isSelfGuided || tripProgress.isGuideBookedInTrip}
+                          onClick={() =>
+                            updateProgressMeta((prev) => ({
+                              ...prev,
+                              guideConfirmed: !prev.guideConfirmed,
+                            }))
+                          }
+                          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+                            tripProgress.guideConfirmed
+                              ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
+                              : 'bg-[#FBF9F5] border-[#1D1B18]/10 dark:bg-[#1B2326] cursor-pointer'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <UserCheck className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9]" />
+                            <span>{t.progress.guidesLabel}</span>
+                          </span>
+                          <span>{tripProgress.guideConfirmed ? '1/1' : '0/1'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setActivitiesDrawerOpen((prev) => !prev)}
+                          className="p-3 rounded-xl border border-[#1D1B18]/10 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Compass className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9]" />
+                            <span>{t.progress.activitiesLabel}</span>
+                          </span>
+                          <span>
+                            {tripProgress.activitiesConfirmed}/{tripProgress.activitiesTotal}
+                          </span>
+                        </button>
+                      </div>
+
+                      {activitiesDrawerOpen && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#1D1B18]/8">
+                          {tripProgress.activityEntries.map((act) => {
+                            const confirmed = tripProgress.confirmedSet.has(act.key);
+                            return (
+                              <button
+                                key={act.key}
+                                type="button"
+                                onClick={() => handleToggleActivityConfirmed(act.key)}
+                                className={`p-2.5 rounded-xl border text-start text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                                  confirmed
+                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                    : 'bg-[#FBF9F5] border-[#1D1B18]/10 dark:bg-[#1B2326]'
+                                }`}
+                              >
+                                <span className="truncate">{isAr ? act.titleAr : act.titleEn}</span>
+                                {confirmed && <Check className="w-3.5 h-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {sharePanelOpen && progressMeta.shareUrl && (
+                        <div className="pt-2 border-t border-[#1D1B18]/10 space-y-2">
+                          <div className="flex items-center justify-between text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Link2 className="w-3.5 h-3.5" />
+                              <span>{t.shareTrip.panelTitle}</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSharePanelOpen(false)}
+                              className="text-[#5C554C] cursor-pointer"
+                            >
+                              {t.shareTrip.closeBtn}
+                            </button>
+                          </div>
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              readOnly
+                              dir="ltr"
+                              value={progressMeta.shareUrl}
+                              className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] dark:bg-[#1B2326] font-mono text-xs"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={handleCopyShareUrl}
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>{shareCopied ? t.shareTrip.copiedBtn : t.shareTrip.copyBtn}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleRegenerateShareUrl}
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 text-xs font-medium cursor-pointer"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5" />
+                                <span>{t.shareTrip.newLinkBtn}</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <TripWeatherForecastCard
+                    lang={lang}
+                    isOffline={isOffline}
+                    gems={plan.recommendedGems}
+                    excludedGemIds={excludedGemIds}
+                    startingCity={startingCity}
+                  />
+
+                  {/* OMR Budget + Licensed Guides + Partner Enquiries */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    <div className="lg:col-span-5 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
+                      <div className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                        {t.breakdownTitle}
+                      </div>
+                      {(
+                        [
+                          ['accommodationOmr', effectiveBudgetBreakdown.accommodationOmr],
+                          ['fourByFourOmr', effectiveBudgetBreakdown.fourByFourOmr],
+                          ['campingGearOmr', effectiveBudgetBreakdown.campingGearOmr],
+                          ['tourGuideOmr', effectiveBudgetBreakdown.tourGuideOmr],
+                          ['baqalaFoodOmr', effectiveBudgetBreakdown.baqalaFoodOmr],
+                          ['activitiesAndEntryOmr', effectiveBudgetBreakdown.activitiesAndEntryOmr],
+                        ] as const
+                      ).map(([key, amount]) => {
+                        const pct =
+                          effectiveBudgetBreakdown.total > 0
+                            ? Math.min(100, Math.round((amount / effectiveBudgetBreakdown.total) * 100))
+                            : 0;
+                        return (
+                          <div key={key} className="space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="text-[#1D1B18] dark:text-[#F4EFE6]">
+                                {t.categories[key]}
+                              </span>
+                              <span className="font-mono tabular-nums font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                                {formatOmr(amount)} {currency}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-[#F6F2EA] dark:bg-[#0D1112] overflow-hidden">
+                              <div
+                                className="h-full bg-[#0E4D52] dark:bg-[#5DC2C9] rounded-full"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      <div className="pt-3 border-t border-[#1D1B18]/10 flex items-center justify-between text-sm font-semibold">
+                        <span>{t.allocatedTotal}</span>
+                        <span className="font-mono text-[#0E4D52] dark:text-[#5DC2C9]">
+                          {formatOmr(effectiveBudgetBreakdown.total)} {currency}
+                        </span>
+                      </div>
+
+                      {(() => {
+                        const nightlyOmr = Number(
+                          (effectiveBudgetBreakdown.accommodationOmr / Math.max(1, totalDays)).toFixed(3)
+                        );
+                        const destEn =
+                          plan.recommendedGems[0]?.nameEn || UI_COPY.en.planner.cities[startingCity];
+                        const links = buildHotelAffiliateLinks(destEn, nightlyOmr);
+                        return (
+                          <div className="pt-3 border-t border-[#1D1B18]/10 flex flex-wrap gap-2">
+                            <a
+                              href={links.bookingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0E4D52] text-white text-[11px] font-semibold"
+                            >
+                              <Hotel className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'مقارنة الإقامة' : 'Compare Stays'}</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                            <a
+                              href={links.flightsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#B56E37]/35 bg-[#B56E37]/10 text-[#8B4E20] dark:text-[#E4B887] text-[11px] font-semibold"
+                            >
+                              <Plane className="w-3.5 h-3.5" />
+                              <span>{isAr ? 'رحلات مسقط/صلالة' : 'Check Flights'}</span>
+                            </a>
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    <div className="lg:col-span-7 space-y-4">
+                      <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                            {isAr ? 'المرشدون العُمانيون (نماذج)' : 'Omani Guides (Sample Listings)'}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedGuideId(
+                                selectedGuideId === 'self-guided' ? recommendedSpecGuideId : 'self-guided'
+                              )
+                            }
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                              selectedGuideId === 'self-guided'
+                                ? 'bg-[#0E4D52] border-[#0E4D52] text-white'
+                                : 'border-[#1D1B18]/12 text-[#5C554C] dark:text-[#BDB4A6]'
+                            }`}
+                          >
+                            {isAr ? 'ذاتي (0.000)' : 'Self-Guided (0.000 OMR)'}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {SPECIALIZED_OMANI_GUIDES.map((guide) => {
+                            const isSelected = activeSpecGuide?.id === guide.id;
+                            return (
+                              <button
+                                key={guide.id}
+                                type="button"
+                                onClick={() => setSelectedGuideId(guide.id)}
+                                className={`text-start p-3 rounded-xl border space-y-1 cursor-pointer ${
+                                  isSelected
+                                    ? 'border-[#0E4D52] bg-[#0E4D52]/6 dark:border-[#5DC2C9]'
+                                    : 'border-[#1D1B18]/10 bg-[#FBF9F5] dark:bg-[#1B2326]'
+                                }`}
+                              >
+                                <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                                  <ShieldCheck className="w-3 h-3" />
+                                  <span>{isAr ? guide.licenseBadgeAr : guide.licenseBadgeEn}</span>
+                                </div>
+                                <div className="text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                                  {isAr ? guide.titleAr : guide.titleEn}
+                                </div>
+                                <div className="font-mono text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                                  {formatOmr(guide.dailyRateOmr)} {currency} {t.perDay}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {activeSpecGuide && (() => {
+                          const guideBookingId = `partner-guide-${activeSpecGuide.id}`;
+                          const isGuideBooked = tripItems.some((item) => item.id === guideBookingId);
+                          const finalGuideTotal = Number(
+                            (activeSpecGuide.dailyRateOmr * totalDays).toFixed(3)
+                          );
+                          return (
+                            <div className="pt-2 border-t border-[#1D1B18]/8 flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
+                                {isAr ? activeSpecGuide.guideNameAr : activeSpecGuide.guideNameEn} ·{' '}
+                                {ui.askProviderHint}
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                <a
+                                  href={buildProviderEnquiryWhatsAppHref(
+                                    isAr ? activeSpecGuide.titleAr : activeSpecGuide.titleEn,
+                                    isAr
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5" />
+                                  <span>{ui.askProviderBtn}</span>
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onAddBookingToPlan({
+                                      id: guideBookingId,
+                                      type: 'booking',
+                                      titleEn: `${activeSpecGuide.titleEn} (${totalDays}d)`,
+                                      titleAr: `${activeSpecGuide.titleAr} (${totalDays} يوم)`,
+                                      subtitleEn: activeSpecGuide.licenseBadgeEn,
+                                      subtitleAr: activeSpecGuide.licenseBadgeAr,
+                                      priceOmr: finalGuideTotal,
+                                      originalPriceOmr: finalGuideTotal,
+                                    })
+                                  }
+                                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>{isGuideBooked ? t.addedBookingBtn : t.addBookingBtn}</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
+                      </div>
+
+                      <PreArrivalPartnerBookings
+                        lang={lang}
+                        membershipTier={membershipTier}
+                        totalDays={totalDays}
+                        hasFourByFourNeeded={
+                          hasFourByFour || plan.recommendedGems.some((g) => g.fourByFourRequired)
+                        }
+                        gems={plan.recommendedGems}
+                        accommodationBudgetOmr={effectiveBudgetBreakdown.accommodationOmr}
+                        tripItems={tripItems}
+                        onAddBookingToPlan={onAddBookingToPlan}
+                        onSyncRentalEstimate={(newRentalTotalOmr, requires4x4) => {
+                          setVehiclePlan(requires4x4 ? 'rental_4x4' : 'rental_2wd');
+                          setRentalCostInput(String(Math.round(newRentalTotalOmr)));
+                        }}
+                        onNavigateTab={onNavigateTab}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Offline GPX Segments */}
+                  <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                      <Map className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                      <span>{t.offlineMapTitle}</span>
+                    </div>
+                    <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
+                      {approxDistanceNote}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {OFFLINE_MAP_SEGMENTS.map((segment) => {
+                        const isSaved = downloadedSegmentIds.includes(segment.id);
+                        return (
+                          <div
+                            key={segment.id}
+                            className="p-3 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                              <span>{isAr ? segment.nameAr : segment.nameEn}</span>
+                              <span className="font-mono text-[11px] text-[#0E4D52] dark:text-[#5DC2C9]">
+                                ~{segment.distanceKm} km
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadGpx(segment)}
+                                className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0E4D52] text-white text-[11px] font-medium cursor-pointer"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>{t.downloadGpxBtn}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadCard(segment)}
+                                className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#1D1B18]/15 text-[11px] font-medium cursor-pointer"
+                              >
+                                <Map className="w-3 h-3 text-[#B56E37]" />
+                                <span>{isSaved ? t.savedOfflineLabel : t.downloadOfflineCardBtn}</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Quick Quests Modal (Opens existing 4 offline games, Wadi Smart first) */}
+      {questsModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={ui.quickQuestsBtn}
+          className="fixed inset-0 z-50 bg-black/50 dark:bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setQuestsModalOpen(false)}
+        >
+          <div
+            className="bg-[#FBF9F5] dark:bg-[#13191B] rounded-t-3xl sm:rounded-2xl border border-[#1D1B18]/12 dark:border-[#F4EFE6]/15 max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 sm:px-5 bg-white dark:bg-[#151C1E] border-b border-[#1D1B18]/10 flex items-center justify-between">
+              <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                <Trophy className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                <span>{ui.quickQuestsBtn}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuestsModalOpen(false)}
+                aria-label="Close"
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-[#1D1B18]/12 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+              <OfflineMajlisGames lang={lang} isOffline={isOffline} />
+            </div>
           </div>
         </div>
       )}
