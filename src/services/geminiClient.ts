@@ -1,59 +1,24 @@
-import type {
-  SadeeqPlannerResponse,
-  ScanAnalysisResult,
-  TravelerRole,
-} from '../types';
+import type { SadeeqPlannerResponse, TravelerRole } from '../types';
 
-const ALLOWED_MIME_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-]);
-const MAX_IMAGE_BASE64_BYTES = 8 * 1024 * 1024;
+const AI_FETCH_TIMEOUT_MS = 25_000;
 
-export async function scanProductWithGemini(
-  imageBase64: string,
-  mimeType: string
-): Promise<ScanAnalysisResult> {
-  if (!imageBase64 || !mimeType) {
-    throw new Error('Missing image data or MIME type.');
+async function fetchJsonWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMessage: string
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), AI_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(timeoutMessage);
+    }
+    throw new Error(timeoutMessage);
+  } finally {
+    window.clearTimeout(timer);
   }
-  if (!ALLOWED_MIME_TYPES.has(mimeType)) {
-    throw new Error('Unsupported image format. Use JPEG, PNG, or WebP.');
-  }
-
-  const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '').trim();
-  if (!cleanBase64 || cleanBase64.length > MAX_IMAGE_BASE64_BYTES) {
-    throw new Error('Image is empty or exceeds the 8 MB limit.');
-  }
-
-  const response = await fetch('/api/scan-product', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      imageBase64: cleanBase64,
-      mimeType,
-    }),
-  });
-
-  const payload = (await response.json().catch(() => ({}))) as {
-    result?: ScanAnalysisResult;
-    error?: string;
-  };
-
-  if (response.status === 429) {
-    throw new Error(payload.error || 'Busy right now, try the demo sample');
-  }
-
-  if (!response.ok || !payload.result) {
-    throw new Error(payload.error || 'Unable to analyze item right now. Try the demo sample.');
-  }
-
-  return payload.result;
 }
 
 export async function generateSadeeqPlanWithGemini(input: {
@@ -70,13 +35,17 @@ export async function generateSadeeqPlanWithGemini(input: {
   history?: { role: string; text: string }[];
   pastRatingsSummary?: string;
 }): Promise<SadeeqPlannerResponse> {
-  const response = await fetch('/api/sadeeq-planner', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
+  const response = await fetchJsonWithTimeout(
+    '/api/sadeeq-planner',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(input),
     },
-    body: JSON.stringify(input),
-  });
+    'Slow connection while building trip plan. Try Jebel Akhdar and Al Ayn offline pack or retry.'
+  );
 
   const payload = (await response.json().catch(() => ({}))) as {
     plan?: SadeeqPlannerResponse;
@@ -100,13 +69,27 @@ export async function askSadeeqtiWithGemini(input: {
   destination?: string;
   history?: { role: string; text: string }[];
 }): Promise<{ reply: string }> {
-  const response = await fetch('/api/sadeeqti-chat', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
+  const timeoutMsg =
+    input.lang === 'ar'
+      ? 'الاتصال بطيء أو غير متاح. القصص ونصائح السلامة متاحة دون إنترنت.'
+      : 'Connection slow or unavailable. Stories and safety tips stay available offline.';
+
+  const response = await fetchJsonWithTimeout(
+    '/api/sadeeqti-chat',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        message: input.message,
+        lang: input.lang,
+        destination: input.destination,
+        history: input.history,
+      }),
     },
-    body: JSON.stringify(input),
-  });
+    timeoutMsg
+  );
 
   const payload = (await response.json().catch(() => ({}))) as {
     reply?: string;

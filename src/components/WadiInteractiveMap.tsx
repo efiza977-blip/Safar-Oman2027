@@ -540,7 +540,7 @@ export function WadiInteractiveMap({
                   type="button"
                   onClick={() => setFilterMode(mode)}
                   aria-pressed={active}
-                  className={`min-h-[34px] px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap text-center cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[34px] px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap text-center cursor-pointer ${
                     active
                       ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
                       : 'text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
@@ -555,7 +555,7 @@ export function WadiInteractiveMap({
           <button
             type="button"
             onClick={handleFocusSelectedCity}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:text-[#F4EFE6] text-xs font-medium whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:text-[#F4EFE6] text-xs font-medium whitespace-nowrap cursor-pointer"
           >
             <Crosshair className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9]" />
             <span>{t.focusSelectedBtn}</span>
@@ -564,7 +564,7 @@ export function WadiInteractiveMap({
           <button
             type="button"
             onClick={handleResetOmanView}
-            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:text-[#F4EFE6] text-xs font-medium whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:text-[#F4EFE6] text-xs font-medium whitespace-nowrap cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
             <span>{t.fitOmanBtn}</span>
@@ -596,7 +596,7 @@ export function WadiInteractiveMap({
                     animate: true,
                   });
                 }}
-                className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   zone.floodRisk === 'high'
                     ? 'bg-red-50 border-red-300 text-red-900 dark:bg-red-950/50 dark:border-red-700/60 dark:text-red-200'
                     : 'bg-amber-50 border-amber-300 text-amber-950 dark:bg-amber-950/50 dark:border-amber-700/60 dark:text-amber-200'
@@ -678,7 +678,7 @@ export function WadiInteractiveMap({
             <button
               type="button"
               onClick={() => downloadGpxSegment(activeWadiSegment, lang)}
-              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{t.downloadGpxAction}</span>

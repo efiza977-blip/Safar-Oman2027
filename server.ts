@@ -33,9 +33,6 @@ function getAiClient(): GoogleGenAI {
   });
 }
 
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
-const MAX_IMAGE_BASE64_BYTES = 8 * 1024 * 1024; // ~8MB cap
-
 const REGION_BY_ID = new Map(OMAN_REGIONS.map((r) => [r.id, r]));
 const CITY_BY_ID = new Map(OMAN_CITIES.map((c) => [c.id, c]));
 
@@ -119,11 +116,18 @@ interface PersistedFeedbackRecord {
 
 interface PersistedSmeAppRecord {
   id: string;
+  safarCode: string;
   businessName: string;
+  businessType: 'maker' | 'guide' | 'rental' | 'camp';
+  region: string;
   villageWilayat: string;
+  shortDescription: string;
   craftCategory: string;
-  riyadaStatus: string;
-  listingTier?: string;
+  crOrRiyadaNumber?: string;
+  sampleItemName?: string;
+  samplePriceOmr?: number;
+  featureRequested: boolean;
+  listingStatus: 'Pending check';
   whatsappNumber: string;
   notes: string;
   submittedAt: string;
@@ -163,7 +167,11 @@ function loadPersistedStore(): SafarDiskStore {
   } catch {
     // Fallback to empty in-memory store
   }
-  return { feedbackLog: [], smePartnerApplications: [], waitlistLog: [] };
+  return {
+    feedbackLog: [],
+    smePartnerApplications: [],
+    waitlistLog: [],
+  };
 }
 
 function savePersistedStore(store: SafarDiskStore): void {
@@ -181,12 +189,15 @@ const AI_RATE_LIMIT_WINDOW_MS = 60_000;
 const AI_RATE_LIMIT_MAX_REQUESTS = 12;
 const aiRateLimitHits = new Map<string, number[]>();
 
-function enforceAiRateLimit(req: Request, res: Response): boolean {
+function getRequestClientIp(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
-  const rawIp =
-    typeof forwarded === 'string'
-      ? forwarded.split(',')[0].trim()
-      : req.ip || req.socket.remoteAddress || 'unknown';
+  return typeof forwarded === 'string'
+    ? forwarded.split(',')[0].trim()
+    : req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function enforceAiRateLimit(req: Request, res: Response): boolean {
+  const rawIp = getRequestClientIp(req);
   const now = Date.now();
   const recent = (aiRateLimitHits.get(rawIp) ?? []).filter(
     (ts) => now - ts < AI_RATE_LIMIT_WINDOW_MS
@@ -243,7 +254,7 @@ async function startServer() {
         const lngs = missingCities.map((l) => l.longitude).join(',');
         const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&hourly=precipitation_probability&forecast_days=1&timezone=Asia%2FMuscat`;
 
-        const upstream = await fetch(url);
+        const upstream = await fetch(url, { signal: AbortSignal.timeout(10_000) });
         if (!upstream.ok) {
           return res.status(502).json({
             error: `Open-Meteo service returned HTTP ${upstream.status}. Please retry shortly.`,
@@ -366,7 +377,7 @@ async function startServer() {
         const lngs = missingCities.map((l) => l.longitude).join(',');
         const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&forecast_days=3&timezone=Asia%2FMuscat`;
 
-        const upstream = await fetch(url);
+        const upstream = await fetch(url, { signal: AbortSignal.timeout(10_000) });
         if (!upstream.ok) {
           return res.status(502).json({
             error: `Open-Meteo 3-day forecast returned HTTP ${upstream.status}. Please retry shortly.`,
@@ -442,112 +453,6 @@ async function startServer() {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to load 3-day trip forecast.';
       return res.status(502).json({ error: message });
-    }
-  });
-
-  app.post('/api/scan-product', async (req: Request, res: Response) => {
-    if (!enforceAiRateLimit(req, res)) return;
-    try {
-      const { imageBase64, mimeType } = req.body ?? {};
-      if (typeof imageBase64 !== 'string' || typeof mimeType !== 'string') {
-        return res.status(400).json({ error: 'Missing imageBase64 or mimeType.' });
-      }
-      if (!ALLOWED_MIME_TYPES.has(mimeType)) {
-        return res.status(400).json({ error: 'Unsupported image format. Use JPEG, PNG, or WebP.' });
-      }
-      const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '').trim();
-      if (!cleanBase64 || Buffer.byteLength(cleanBase64, 'utf8') > MAX_IMAGE_BASE64_BYTES) {
-        return res.status(400).json({ error: 'Image is empty or exceeds the 8 MB limit.' });
-      }
-
-      const ai = getAiClient();
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: cleanBase64,
-              },
-            },
-            {
-              text: `Analyze this product, baqala grocery item, or traditional Omani craft photo.
-Provide accurate bidirectional English and Arabic translation of any visible packaging or label text, explain its ingredients or craft materials and cultural heritage in Oman, estimate its fair local baqala or souq price range in Omani Rials (OMR), and recommend the closest matching sample Omani artisan ID from this exact list:
-- "sme-jebel-rosewater" (Clay-Pot Distilled Damask Rosewater — Al-Riyami Traditional Distillery, 4.500 OMR)
-- "sme-al-riyami-rosebuds" (Dried Mountain Rosebuds — Al-Riyami Traditional Distillery, 3.000 OMR)
-- "sme-sidr-honey" (Raw Mountain Samar Honey — Wadi Bani Habib Orchard, 12.000 OMR)
-- "sme-pomegranate-box" (Fresh Seasonal Pomegranate Box — Wadi Bani Habib Orchard, 5.500 OMR)
-- "sme-bahla-pottery" (Hand-thrown Bahla Clay Water Jug Jahlah — Al-Busaidi Heritage Pottery, 7.000 OMR)
-- "sme-bahla-majmar" (Traditional Frankincense Burner Majmar — Al-Busaidi Heritage Pottery, 4.000 OMR)
-- "sme-hojari-frankincense" (Royal Hojari Green Frankincense Resin — Dhofar Luban Harvesters, 8.500 OMR)
-- "sme-royal-halwa" (Copper-Kettle Royal Saffron Halwa — Al-Amri Heritage Halwa House, 6.500 OMR)
-- "sme-al-hamra-rose-blend" (Roasted Cardamom Kahwa & Rose Mist — Al-Abriyeen Mountain Craft, 8.000 OMR)`,
-            },
-          ],
-        },
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          systemInstruction:
-            'You are Safar Oman’s expert culinary, baqala grocery, and Omani heritage craft appraiser. Be truthful, accurate, and grounded in real Omani OMR market prices (1 OMR ≈ 2.60 USD). Cultural rule: in Oman, neighborhood baqalas strictly sell cold bottled water, juices, packaged snacks, and basic groceries—never hot karak tea or fresh sambusa (those are sold at roadside karak stalls, traditional coffee shops, and cafés).',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              productNameEn: { type: Type.STRING },
-              productNameAr: { type: Type.STRING },
-              categoryEn: { type: Type.STRING },
-              categoryAr: { type: Type.STRING },
-              detectedTextOriginal: { type: Type.STRING },
-              translatedTextEn: { type: Type.STRING },
-              translatedTextAr: { type: Type.STRING },
-              ingredientsOrMaterialsEn: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              ingredientsOrMaterialsAr: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              culturalSignificanceEn: { type: Type.STRING },
-              culturalSignificanceAr: { type: Type.STRING },
-              estimatedFairPriceOmrMin: { type: Type.NUMBER },
-              estimatedFairPriceOmrMax: { type: Type.NUMBER },
-              priceContextEn: { type: Type.STRING },
-              priceContextAr: { type: Type.STRING },
-              recommendedSmeId: { type: Type.STRING },
-              recommendedSmeReasonEn: { type: Type.STRING },
-              recommendedSmeReasonAr: { type: Type.STRING },
-            },
-            required: [
-              'productNameEn',
-              'productNameAr',
-              'categoryEn',
-              'categoryAr',
-              'detectedTextOriginal',
-              'translatedTextEn',
-              'translatedTextAr',
-              'ingredientsOrMaterialsEn',
-              'ingredientsOrMaterialsAr',
-              'culturalSignificanceEn',
-              'culturalSignificanceAr',
-              'estimatedFairPriceOmrMin',
-              'estimatedFairPriceOmrMax',
-              'priceContextEn',
-              'priceContextAr',
-              'recommendedSmeId',
-              'recommendedSmeReasonEn',
-              'recommendedSmeReasonAr',
-            ],
-          },
-        },
-      });
-
-      const parsed = JSON.parse((response.text ?? '{}').trim());
-      return res.json({ result: parsed });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Vision analysis failed.';
-      return res.status(500).json({ error: message });
     }
   });
 
@@ -965,13 +870,22 @@ Requirements:
 
       return res.json({ plan: parsed });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Sadeeqti planner failed.';
-      return res.status(500).json({ error: message });
+      const raw = err instanceof Error ? err.message : '';
+      const isBusy =
+        raw.includes('503') ||
+        raw.includes('UNAVAILABLE') ||
+        raw.includes('429') ||
+        raw.includes('high demand');
+      const friendly = isBusy
+        ? 'Sadeeqti is busy right now. Please try again in a moment, or open the Jebel Akhdar and Al Ayn pack.'
+        : 'Unable to build trip plan right now. Please try again or use the offline pack.';
+      return res.status(isBusy ? 503 : 500).json({ error: friendly });
     }
   });
 
   app.post('/api/sadeeqti-chat', async (req: Request, res: Response) => {
     if (!enforceAiRateLimit(req, res)) return;
+    const bodyLang = req.body?.lang === 'ar' ? 'ar' : 'en';
     try {
       const { message, lang, destination, history } = req.body ?? {};
       const userMessage = typeof message === 'string' ? message.trim().slice(0, 600) : '';
@@ -1024,8 +938,20 @@ STRICT RULES:
       const replyText = (response.text ?? '').trim() || fallbackReply;
       return res.json({ reply: replyText });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "I'm not sure, please check with locals or official sources.";
-      return res.status(500).json({ error: message });
+      const raw = err instanceof Error ? err.message : '';
+      const isBusy =
+        raw.includes('503') ||
+        raw.includes('UNAVAILABLE') ||
+        raw.includes('429') ||
+        raw.includes('high demand');
+      const friendly = isBusy
+        ? bodyLang === 'ar'
+          ? 'صديقتي مشغولة قليلاً الآن. حاول مجدداً بعد لحظة، فالقصص ونصائح السلامة تبقى متاحة دون إنترنت.'
+          : 'Sadeeqti is busy right now. Please try again in a moment — stories and safety tips stay available.'
+        : bodyLang === 'ar'
+          ? 'لستُ متأكدة، يُرجى التأكد من الأهالي أو الجهات الرسمية.'
+          : "I'm not sure, please check with locals or official sources.";
+      return res.status(isBusy ? 503 : 500).json({ error: friendly });
     }
   });
 
@@ -1099,31 +1025,60 @@ STRICT RULES:
     const body = req.body ?? {};
     const businessName =
       typeof body.businessName === 'string' ? body.businessName.trim().slice(0, 120) : '';
-    const villageWilayat =
-      typeof body.villageWilayat === 'string' ? body.villageWilayat.trim().slice(0, 120) : '';
+    const rawType = typeof body.businessType === 'string' ? body.businessType.trim() : '';
+    const businessType: 'maker' | 'guide' | 'rental' | 'camp' =
+      rawType === 'guide' || rawType === 'rental' || rawType === 'camp' ? rawType : 'maker';
+    const region =
+      typeof body.region === 'string' && body.region.trim()
+        ? body.region.trim().slice(0, 80)
+        : typeof body.villageWilayat === 'string'
+          ? body.villageWilayat.trim().slice(0, 120)
+          : '';
+    const shortDescription =
+      typeof body.shortDescription === 'string' && body.shortDescription.trim()
+        ? body.shortDescription.trim().slice(0, 240)
+        : typeof body.notes === 'string'
+          ? body.notes.trim().slice(0, 240)
+          : '';
     const craftCategory =
-      typeof body.craftCategory === 'string' ? body.craftCategory.trim().slice(0, 40) : '';
-    const riyadaStatus =
-      typeof body.riyadaStatus === 'string' ? body.riyadaStatus.trim().slice(0, 40) : '';
-    const listingTier =
-      typeof body.listingTier === 'string' ? body.listingTier.trim().slice(0, 40) : 'standard';
+      typeof body.craftCategory === 'string' ? body.craftCategory.trim().slice(0, 40) : businessType;
+    const crOrRiyadaNumber =
+      typeof body.crOrRiyadaNumber === 'string' && body.crOrRiyadaNumber.trim()
+        ? body.crOrRiyadaNumber.trim().slice(0, 60)
+        : undefined;
+    const sampleItemName =
+      typeof body.sampleItemName === 'string' && body.sampleItemName.trim()
+        ? body.sampleItemName.trim().slice(0, 100)
+        : undefined;
+    const parsedSamplePrice = Number(body.samplePriceOmr);
+    const samplePriceOmr =
+      Number.isFinite(parsedSamplePrice) && parsedSamplePrice > 0 ? parsedSamplePrice : undefined;
+    const featureRequested = Boolean(body.featureRequested);
     const whatsappNumber =
       typeof body.whatsappNumber === 'string' ? body.whatsappNumber.trim().slice(0, 30) : '';
-    const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
+    const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) : shortDescription;
 
-    if (!businessName || !villageWilayat || !whatsappNumber) {
+    if (!businessName || !region || !whatsappNumber) {
       return res.status(400).json({
-        error: 'Business name, Village/Wilayat, and WhatsApp number are required.',
+        error: 'Business name, Region, and WhatsApp phone are required.',
       });
     }
 
+    const safarCode = `SAFAR-${Math.floor(200 + Math.random() * 799)}`;
     const record: PersistedSmeAppRecord = {
       id: `SME-OM-${Math.floor(1000 + Math.random() * 9000)}`,
+      safarCode,
       businessName,
-      villageWilayat,
-      craftCategory: craftCategory || 'botanicals',
-      riyadaStatus: riyadaStatus || 'active_riyada',
-      listingTier,
+      businessType,
+      region,
+      villageWilayat: region,
+      shortDescription: shortDescription || businessName,
+      craftCategory,
+      crOrRiyadaNumber,
+      sampleItemName,
+      samplePriceOmr,
+      featureRequested,
+      listingStatus: 'Pending check',
       whatsappNumber,
       notes,
       submittedAt: new Date().toISOString(),
@@ -1179,16 +1134,32 @@ STRICT RULES:
 
   if (!isProdRuntime) {
     const { createServer: createViteServer } = await import('vite');
-    const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    const hmrEnabled = process.env.ENABLE_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        ws: hmrDisabled ? false : { server: httpServer },
-        ...(hmrDisabled ? { hmr: false } : {}),
-        watch: hmrDisabled ? null : undefined,
+        ws: hmrEnabled ? { server: httpServer } : false,
+        hmr: hmrEnabled ? { server: httpServer } : false,
+        watch: hmrEnabled ? undefined : null,
       },
       appType: 'spa',
     });
+    if (!hmrEnabled) {
+      app.get('/@vite/client', async (_req: Request, res: Response, next) => {
+        try {
+          const result = await vite.transformRequest('/@vite/client');
+          if (!result) return next();
+          const code = result.code.replace(
+            'await wsTransport.connect(handlers);',
+            'return;'
+          );
+          res.setHeader('Content-Type', 'application/javascript');
+          return res.send(code);
+        } catch {
+          return next();
+        }
+      });
+    }
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distPath));

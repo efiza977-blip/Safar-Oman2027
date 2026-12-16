@@ -1,63 +1,52 @@
 import type {
   AppFeedbackEntry,
   DailyChatUsage,
-  DailyScanUsage,
+  DoorMode,
   HeritageGeofence,
   HeritageStampEntry,
-  MembershipInvoiceEntry,
-  MembershipSubscriptionState,
-  MembershipTier,
   OfflineStoryPackRecord,
   PilotWaitlistEntry,
   SadeeqChatMessage,
   SadeeqPlannerResponse,
-  ScanAnalysisResult,
+  ShopRegionId,
   SmePartnerApplication,
   SmeProduct,
+  SpotReviewEntry,
   TravelerRole,
+  TripLocationForecast,
   TripPlanItem,
   TripRating,
-  SpotReviewEntry,
-  TripLocationForecast,
+  UserShopListing,
   WeatherZone,
 } from '../types';
 import {
   HERITAGE_GEOFENCES,
   HERO_BANNER_URL,
   SAMPLE_HALWA_URL,
+  SHOP_CATEGORIES,
+  SHOP_REGIONS,
   SME_PRODUCTS,
 } from '../data/omanData';
 import { PACDA_EMERGENCY_BY_REGION } from '../data/omanLocations';
-import {
-  FAIR_BAQALA_PRICES,
-  QUICK_ARABIC_PHRASES,
-  type FairBaqalaPriceItem,
-  type OfflineArabicPhrase,
-} from '../data/offlineCheatSheet';
 
 export const STORAGE_KEYS = {
+  doorMode: 'safar_oman_door_mode_v1',
+  safarPlusSubscribed: 'safar_oman_plus_subscribed_v1',
   sadeeqState: 'safar_oman_sadeeq_cache_v1',
   sadeeqHistory: 'safar_oman_sadeeq_history_v1',
   tripItems: 'safar_oman_trip_items_v1',
   smeWishlist: 'safar_oman_sme_wishlist_v1',
-  smeCatalog: 'safar_oman_sme_catalog_v2',
+  smeCatalog: 'safar_oman_sme_catalog_v3',
+  userShopListings: 'safar_oman_user_shop_listings_v1',
   etiquetteRules: 'safar_oman_etiquette_cache_v2',
-  cheatSheet: 'safar_oman_phrase_baqala_cheatsheet_v2',
   weatherCache: 'safar_oman_weather_cache_v1',
-  lastScan: 'safar_oman_last_scan_v1',
   simulatedOffline: 'safar_oman_sim_offline_v1',
   theme: 'safar_oman_theme_v1',
   tripRatings: 'safar_oman_trip_ratings_v1',
   appFeedback: 'safar_oman_app_feedback_v1',
-  scanCount: 'safar_oman_scan_count_v1',
-  dailyScanUsage: 'safar_oman_daily_scan_usage_v1',
   pilotWaitlist: 'safar_oman_pilot_waitlist_v1',
   spotReviews: 'safar_oman_spot_reviews_v1',
   smePartnerApps: 'safar_oman_sme_partner_apps_v1',
-  membershipTier: 'safar_oman_membership_tier_v1',
-  membershipReceipt: 'safar_oman_membership_receipt_v1',
-  membershipSubscription: 'safar_oman_membership_sub_v2',
-  membershipInvoices: 'safar_oman_membership_invoices_v2',
   checklist4x4: 'safar_oman_4x4_checklist_v1',
   tripForecastCache: 'safar_oman_trip_forecast_v1',
   majlisGames: 'safar_oman_majlis_games_v1',
@@ -103,22 +92,10 @@ export interface SavedSadeeqPlanEntry {
   plan: SadeeqPlannerResponse;
 }
 
-export interface CachedCheatSheet {
-  phrases: OfflineArabicPhrase[];
-  prices: FairBaqalaPriceItem[];
-  updatedAt: string;
-}
-
 export interface CachedEtiquettePayload {
   geofences: HeritageGeofence[];
   pacdaByRegion: typeof PACDA_EMERGENCY_BY_REGION;
   updatedAt: string;
-}
-
-export interface CachedScanPayload {
-  result: ScanAnalysisResult;
-  previewUrl: string | null;
-  savedAt: string;
 }
 
 export function safeReadJson<T>(key: string, fallback: T): T {
@@ -140,10 +117,43 @@ export function safeWriteJson(key: string, value: unknown): boolean {
   }
 }
 
+export function readDoorMode(): DoorMode {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.doorMode);
+    if (raw === 'explore' || raw === 'shop' || raw === 'welcome') {
+      return raw;
+    }
+  } catch {
+    // Ignore
+  }
+  return 'welcome';
+}
+
+export function saveDoorMode(mode: DoorMode): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.doorMode, mode);
+    notifySafarStateChange();
+  } catch {
+    // Ignore
+  }
+}
+
+export function readSafarPlusSubscribed(): boolean {
+  return safeReadJson<boolean>(STORAGE_KEYS.safarPlusSubscribed, false) === true;
+}
+
+export function saveSafarPlusSubscribed(subscribed: boolean): void {
+  safeWriteJson(STORAGE_KEYS.safarPlusSubscribed, subscribed);
+  notifySafarStateChange();
+}
+
+export function isSafarPlusUnlocked(isDemoMode = false): boolean {
+  return isDemoMode || readSafarPlusSubscribed();
+}
+
 /**
- * Ensures Cultural Etiquette Rules, PACDA Emergency Numbers, Jebel SME Catalog,
- * and the Quick Arabic Phrase & Fair Baqala Price Cheat Sheet are always
- * automatically cached in localStorage on boot for zero-signal readiness.
+ * Ensures Cultural Etiquette Rules, Emergency Numbers, and Shop Local Catalog
+ * are automatically cached in localStorage on boot.
  */
 export function initializeOfflineKnowledgeCache(): void {
   const existingEtiquette = safeReadJson<CachedEtiquettePayload | null>(
@@ -158,31 +168,11 @@ export function initializeOfflineKnowledgeCache(): void {
     });
   }
 
-  const existingCheatSheet = safeReadJson<CachedCheatSheet | null>(STORAGE_KEYS.cheatSheet, null);
-  if (
-    !existingCheatSheet ||
-    existingCheatSheet.phrases.length !== QUICK_ARABIC_PHRASES.length ||
-    existingCheatSheet.prices.length !== FAIR_BAQALA_PRICES.length
-  ) {
-    safeWriteJson(STORAGE_KEYS.cheatSheet, {
-      phrases: QUICK_ARABIC_PHRASES,
-      prices: FAIR_BAQALA_PRICES,
-      updatedAt: new Date().toISOString(),
-    });
-  }
-
   const existingCatalog = safeReadJson<SmeProduct[] | null>(STORAGE_KEYS.smeCatalog, null);
   const catalogIsCurrent =
     Array.isArray(existingCatalog) &&
     existingCatalog.length === SME_PRODUCTS.length &&
-    existingCatalog[0]?.priceOmr === SME_PRODUCTS[0].priceOmr &&
-    existingCatalog.every(
-      (p) =>
-        Boolean(p.whatsappPhone) &&
-        Array.isArray(p.pickupDeliveryOptionsEn) &&
-        p.pickupDeliveryOptionsEn.length > 0 &&
-        !p.pickupDeliveryOptionsEn.includes('Hotel Drop-off in Muscat')
-    );
+    existingCatalog.every((p) => Boolean(p.safarCode) && Boolean(p.shopCategory));
   if (!catalogIsCurrent) {
     safeWriteJson(STORAGE_KEYS.smeCatalog, SME_PRODUCTS);
   }
@@ -196,36 +186,121 @@ export function readCachedEtiquetteRules(): HeritageGeofence[] {
   return HERITAGE_GEOFENCES;
 }
 
-export function readCachedCheatSheet(): CachedCheatSheet {
-  const cached = safeReadJson<CachedCheatSheet | null>(STORAGE_KEYS.cheatSheet, null);
-  if (cached && Array.isArray(cached.phrases) && Array.isArray(cached.prices)) {
-    return cached;
-  }
-  return {
-    phrases: QUICK_ARABIC_PHRASES,
-    prices: FAIR_BAQALA_PRICES,
-    updatedAt: new Date().toISOString(),
-  };
-}
-
 export function readCachedSmeCatalog(): SmeProduct[] {
   const cached = safeReadJson<SmeProduct[] | null>(STORAGE_KEYS.smeCatalog, null);
   if (
     cached &&
     Array.isArray(cached) &&
     cached.length === SME_PRODUCTS.length &&
-    cached[0]?.priceOmr === SME_PRODUCTS[0].priceOmr &&
-    cached.every(
-      (p) =>
-        Array.isArray(p.pickupDeliveryOptionsEn) &&
-        p.pickupDeliveryOptionsEn.length > 0 &&
-        !p.pickupDeliveryOptionsEn.includes('Hotel Drop-off in Muscat')
-    )
+    cached.every((p) => Boolean(p.safarCode) && Boolean(p.shopCategory))
   ) {
     return cached;
   }
   safeWriteJson(STORAGE_KEYS.smeCatalog, SME_PRODUCTS);
   return SME_PRODUCTS;
+}
+
+export function readUserShopListings(): UserShopListing[] {
+  const stored = safeReadJson<UserShopListing[]>(STORAGE_KEYS.userShopListings, []);
+  return Array.isArray(stored) ? stored : [];
+}
+
+export function appendUserShopListing(listing: UserShopListing): UserShopListing[] {
+  const prev = readUserShopListings();
+  const next = [listing, ...prev].slice(0, 20);
+  safeWriteJson(STORAGE_KEYS.userShopListings, next);
+  notifySafarStateChange();
+  return next;
+}
+
+export function toggleFeatureUserShopListing(id: string): UserShopListing[] {
+  const prev = readUserShopListings();
+  const next = prev.map((item) =>
+    item.id === id ? { ...item, featuredRequested: !item.featuredRequested } : item
+  );
+  safeWriteJson(STORAGE_KEYS.userShopListings, next);
+  notifySafarStateChange();
+  return next;
+}
+
+export function incrementConfirmedShopSale(id: string): UserShopListing[] {
+  const prev = readUserShopListings();
+  const next = prev.map((item) =>
+    item.id === id ? { ...item, confirmedSalesCount: item.confirmedSalesCount + 1 } : item
+  );
+  safeWriteJson(STORAGE_KEYS.userShopListings, next);
+  notifySafarStateChange();
+  return next;
+}
+
+export function userListingToSmeProduct(listing: UserShopListing): SmeProduct {
+  const categoryMap: Record<UserShopListing['businessType'], SmeProduct['shopCategory']> = {
+    maker: 'crafts',
+    guide: 'guides-4x4',
+    rental: 'guides-4x4',
+    camp: 'stays-camps',
+  };
+  const legacyCategoryMap: Record<UserShopListing['businessType'], SmeProduct['category']> = {
+    maker: 'pottery',
+    guide: 'guides',
+    rental: 'guides',
+    camp: 'stays',
+  };
+  const shopCat = categoryMap[listing.businessType];
+  const catMeta = SHOP_CATEGORIES.find((c) => c.id === shopCat) ?? SHOP_CATEGORIES[0];
+  const regionMeta =
+    SHOP_REGIONS.find((r) => r.id === listing.regionId) ?? SHOP_REGIONS[0];
+
+  return {
+    id: listing.id,
+    safarCode: listing.safarCode,
+    nameEn: listing.sampleItemName || listing.businessName,
+    nameAr: listing.sampleItemName || listing.businessName,
+    artisanEn: listing.businessName,
+    artisanAr: listing.businessName,
+    villageEn: regionMeta.labelEn,
+    villageAr: regionMeta.labelAr,
+    category: legacyCategoryMap[listing.businessType],
+    shopCategory: shopCat,
+    shopRegionId: regionMeta.id as Exclude<ShopRegionId, 'all'>,
+    regionLabelEn: regionMeta.labelEn,
+    regionLabelAr: regionMeta.labelAr,
+    categoryLabelEn: catMeta.labelEn,
+    categoryLabelAr: catMeta.labelAr,
+    priceOmr: listing.samplePriceOmr,
+    unitEn: 'Sample listing',
+    unitAr: 'عرض تجريبي',
+    imageUrl: catMeta.imageUrl,
+    placeImageUrl: HERO_BANNER_URL,
+    shortDescEn: listing.shortDescription,
+    shortDescAr: listing.shortDescription,
+    storyEn: listing.shortDescription,
+    storyAr: listing.shortDescription,
+    harvestMethodEn:
+      listing.businessType === 'maker'
+        ? 'Local Omani maker'
+        : listing.businessType === 'camp'
+          ? 'Local Omani stay'
+          : 'Local Omani guide / 4x4',
+    harvestMethodAr:
+      listing.businessType === 'maker'
+        ? 'صانع عُماني محلي'
+        : listing.businessType === 'camp'
+          ? 'إقامة عُمانية محلية'
+          : 'مرشد / دفع رباعي محلي',
+    pickupDeliveryOptionsEn: ['Arranged directly on WhatsApp'],
+    pickupDeliveryOptionsAr: ['يُرتب مباشرة عبر واتساب'],
+    listingStatus: 'pending',
+    featuredPartner: listing.featuredRequested,
+    whatsappPhone: listing.whatsappNumber,
+    inStock: true,
+  };
+}
+
+export function readAllShopProducts(): SmeProduct[] {
+  const builtIn = readCachedSmeCatalog();
+  const userItems = readUserShopListings().map(userListingToSmeProduct);
+  return [...userItems, ...builtIn];
 }
 
 export function readCachedTripItems(): TripPlanItem[] {
@@ -234,6 +309,7 @@ export function readCachedTripItems(): TripPlanItem[] {
 
 export function saveTripItemsCache(items: TripPlanItem[]): void {
   safeWriteJson(STORAGE_KEYS.tripItems, items);
+  notifySafarStateChange();
 }
 
 export function readCachedWishlist(): string[] {
@@ -242,6 +318,7 @@ export function readCachedWishlist(): string[] {
 
 export function saveWishlistCache(ids: string[]): void {
   safeWriteJson(STORAGE_KEYS.smeWishlist, ids);
+  notifySafarStateChange();
 }
 
 export function readCachedWeather(): Record<string, WeatherZone> {
@@ -377,21 +454,6 @@ export function appendSadeeqHistory(entry: SavedSadeeqPlanEntry): SavedSadeeqPla
   return deduped;
 }
 
-export function readCachedLastScan(): CachedScanPayload | null {
-  return safeReadJson<CachedScanPayload | null>(STORAGE_KEYS.lastScan, null);
-}
-
-export function saveLastScanCache(payload: CachedScanPayload): void {
-  // Attempt to store with previewUrl; if base64 exceeds localStorage quota, store analysis result alone
-  const savedFull = safeWriteJson(STORAGE_KEYS.lastScan, payload);
-  if (!savedFull) {
-    safeWriteJson(STORAGE_KEYS.lastScan, {
-      ...payload,
-      previewUrl: payload.previewUrl?.startsWith('/') ? payload.previewUrl : null,
-    });
-  }
-}
-
 export function readTripRatings(): TripRating[] {
   return safeReadJson<TripRating[]>(STORAGE_KEYS.tripRatings, []);
 }
@@ -415,39 +477,12 @@ export function appendAppFeedback(entry: AppFeedbackEntry): AppFeedbackEntry[] {
   return next;
 }
 
-export const DAILY_FREE_SCAN_LIMIT = 5;
-
 function getLocalTodayKey(): string {
   const now = new Date();
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
-}
-
-export function readDailyScanUsage(): DailyScanUsage {
-  const today = getLocalTodayKey();
-  const stored = safeReadJson<DailyScanUsage | null>(STORAGE_KEYS.dailyScanUsage, null);
-  if (stored && stored.dateKey === today && typeof stored.count === 'number') {
-    return { dateKey: today, count: Math.max(0, stored.count) };
-  }
-  return { dateKey: today, count: 0 };
-}
-
-export function incrementDailyScanUsage(): DailyScanUsage {
-  const current = readDailyScanUsage();
-  const next: DailyScanUsage = {
-    dateKey: getLocalTodayKey(),
-    count: current.count + 1,
-  };
-  safeWriteJson(STORAGE_KEYS.dailyScanUsage, next);
-  notifySafarStateChange();
-  return next;
-}
-
-export function getRemainingFreeScans(): number {
-  const usage = readDailyScanUsage();
-  return Math.max(0, DAILY_FREE_SCAN_LIMIT - usage.count);
 }
 
 export const DAILY_CHAT_LIMIT = 15;
@@ -526,71 +561,16 @@ export function savePilotWaitlistEntry(entry: PilotWaitlistEntry): void {
   notifySafarStateChange();
 }
 
-export function readScanCount(): number {
-  const stored = safeReadJson<number | null>(STORAGE_KEYS.scanCount, null);
-  if (typeof stored === 'number' && Number.isFinite(stored) && stored >= 0) {
-    return stored;
-  }
-  const hasCachedScan = Boolean(readCachedLastScan()?.result);
-  return hasCachedScan ? 1 : 0;
-}
-
-export function incrementScanCount(): number {
-  const next = readScanCount() + 1;
-  safeWriteJson(STORAGE_KEYS.scanCount, next);
-  notifySafarStateChange();
-  return next;
-}
-
 export function readDownloadedMapIds(): string[] {
   return safeReadJson<string[]>('safar-oman-offline-maps', []);
 }
 
-const DEFAULT_COMMUNITY_SPOT_REVIEWS: SpotReviewEntry[] = [
-  {
-    id: 'comm-wadi-shab',
-    spotId: 'wadi-shab',
-    spotNameEn: 'Wadi Shab',
-    spotNameAr: 'وادي شاب',
-    rating: 5,
-    safetyCrowdTags: ['Quiet before 08:30 AM', 'Low forecast risk'],
-    comment: 'Arrived at 07:45 AM on Tuesday — first boat across and crystal-clear swimming pools before tour buses arrived.',
-    authorName: 'Salim Al-Harthy',
-    isUserSubmitted: false,
-    createdAt: '2026-11-24T09:15:00.000Z',
-  },
-  {
-    id: 'comm-jebel-akhdar',
-    spotId: 'jebel-akhdar',
-    spotNameEn: 'Jebel Akhdar (Saiq Plateau)',
-    spotNameAr: 'الجبل الأخضر',
-    rating: 5,
-    safetyCrowdTags: ['4x4 Required', 'Cool Mountain Air'],
-    comment: 'Police checkpoint checked 4L gear cleanly. Rose terraces around Al Aqur were serene in late afternoon.',
-    authorName: 'Maya Lindqvist',
-    isUserSubmitted: false,
-    createdAt: '2026-11-22T16:40:00.000Z',
-  },
-  {
-    id: 'comm-wahiba-sands',
-    spotId: 'wahiba-sands',
-    spotNameEn: 'Wahiba Sands (Bidiyah)',
-    spotNameAr: 'رمال وهيبة (بدية)',
-    rating: 4,
-    safetyCrowdTags: ['Moderate Visitors', '4x4 Required'],
-    comment: 'Deflating to 18 PSI at Bidiyah station made sunset dunes effortless. Friday evening camps had lively music.',
-    authorName: 'Tariq Al-Balushi',
-    isUserSubmitted: false,
-    createdAt: '2026-11-20T18:10:00.000Z',
-  },
-];
-
 export function readSpotReviews(): SpotReviewEntry[] {
   const stored = safeReadJson<SpotReviewEntry[] | null>(STORAGE_KEYS.spotReviews, null);
-  if (stored && Array.isArray(stored) && stored.length > 0) {
+  if (stored && Array.isArray(stored)) {
     return stored;
   }
-  return DEFAULT_COMMUNITY_SPOT_REVIEWS;
+  return [];
 }
 
 export function appendSpotReview(entry: SpotReviewEntry): SpotReviewEntry[] {
@@ -611,149 +591,6 @@ export function appendSmePartnerApplication(
   const prev = readSmePartnerApplications();
   const next = [entry, ...prev].slice(0, 20);
   safeWriteJson(STORAGE_KEYS.smePartnerApps, next);
-  notifySafarStateChange();
-  return next;
-}
-
-export function readMembershipTier(): MembershipTier {
-  // Pilot version runs on the free Explorer tier while Safar Plus is waitlist-only.
-  return 'explorer';
-}
-
-export function saveMembershipTier(tier: MembershipTier): void {
-  safeWriteJson(STORAGE_KEYS.membershipTier, tier);
-  notifySafarStateChange();
-}
-
-export function getSmeDiscountRate(_tier: MembershipTier): number {
-  // No member discounts active in pilot version.
-  return 0;
-}
-
-export interface MembershipPaymentReceipt {
-  receiptId: string;
-  tier: MembershipTier;
-  billingCycle: 'trip' | 'monthly';
-  amountOmr: number;
-  methodLabel: string;
-  last4?: string;
-  paidAt: string;
-}
-
-export function readMembershipReceipt(): MembershipPaymentReceipt | null {
-  return safeReadJson<MembershipPaymentReceipt | null>(STORAGE_KEYS.membershipReceipt, null);
-}
-
-export function saveMembershipReceipt(receipt: MembershipPaymentReceipt | null): void {
-  if (!receipt) {
-    try {
-      window.localStorage.removeItem(STORAGE_KEYS.membershipReceipt);
-    } catch {
-      // Ignore storage error
-    }
-    return;
-  }
-  safeWriteJson(STORAGE_KEYS.membershipReceipt, receipt);
-  notifySafarStateChange();
-}
-
-export function computeRenewalDateIso(
-  billingCycle: 'free' | 'trip' | 'monthly',
-  fromDate: Date = new Date()
-): string | null {
-  if (billingCycle === 'free') return null;
-  const next = new Date(fromDate);
-  next.setDate(next.getDate() + (billingCycle === 'monthly' ? 30 : 14));
-  return next.toISOString();
-}
-
-export function readMembershipSubscription(
-  fallbackTier?: MembershipTier
-): MembershipSubscriptionState {
-  const stored = safeReadJson<MembershipSubscriptionState | null>(
-    STORAGE_KEYS.membershipSubscription,
-    null
-  );
-  const currentTier = fallbackTier ?? readMembershipTier();
-  if (stored && stored.tier === currentTier) {
-    return stored;
-  }
-
-  const receipt = readMembershipReceipt();
-  if (currentTier !== 'explorer' && receipt && receipt.tier === currentTier) {
-    return {
-      tier: currentTier,
-      status: 'active',
-      billingCycle: receipt.billingCycle,
-      activatedAt: receipt.paidAt,
-      renewalDate: computeRenewalDateIso(receipt.billingCycle, new Date(receipt.paidAt)),
-      autoRenew: receipt.billingCycle === 'monthly',
-    };
-  }
-
-  const billingCycle = currentTier === 'explorer' ? 'free' : 'trip';
-  return {
-    tier: currentTier,
-    status: 'active',
-    billingCycle,
-    activatedAt: new Date().toISOString(),
-    renewalDate: computeRenewalDateIso(billingCycle),
-    autoRenew: false,
-  };
-}
-
-export function saveMembershipSubscription(sub: MembershipSubscriptionState): void {
-  safeWriteJson(STORAGE_KEYS.membershipSubscription, sub);
-  notifySafarStateChange();
-}
-
-const DEFAULT_SIMULATED_INVOICES: MembershipInvoiceEntry[] = [
-  {
-    invoiceId: 'SF-INV-2026-0814',
-    tier: 'explorer',
-    billingCycle: 'free',
-    amountOmr: 0.0,
-    methodLabel: 'Complimentary Traveler Activation',
-    status: 'paid',
-    paidAt: '2026-10-14T09:30:00.000Z',
-    renewalDate: null,
-  },
-];
-
-export function readMembershipInvoices(): MembershipInvoiceEntry[] {
-  const stored = safeReadJson<MembershipInvoiceEntry[] | null>(
-    STORAGE_KEYS.membershipInvoices,
-    null
-  );
-  if (stored && Array.isArray(stored) && stored.length > 0) {
-    return stored;
-  }
-  const receipt = readMembershipReceipt();
-  if (receipt) {
-    return [
-      {
-        invoiceId: receipt.receiptId.replace('SF-PAY-', 'SF-INV-'),
-        tier: receipt.tier,
-        billingCycle: receipt.billingCycle,
-        amountOmr: receipt.amountOmr,
-        methodLabel: receipt.methodLabel,
-        last4: receipt.last4,
-        status: 'paid',
-        paidAt: receipt.paidAt,
-        renewalDate: computeRenewalDateIso(receipt.billingCycle, new Date(receipt.paidAt)),
-      },
-      ...DEFAULT_SIMULATED_INVOICES,
-    ];
-  }
-  return DEFAULT_SIMULATED_INVOICES;
-}
-
-export function appendMembershipInvoice(
-  entry: MembershipInvoiceEntry
-): MembershipInvoiceEntry[] {
-  const prev = readMembershipInvoices();
-  const next = [entry, ...prev.filter((i) => i.invoiceId !== entry.invoiceId)].slice(0, 20);
-  safeWriteJson(STORAGE_KEYS.membershipInvoices, next);
   notifySafarStateChange();
   return next;
 }
@@ -808,8 +645,7 @@ export function saveTripProgressMeta(
 
 /**
  * Proactively warms browser Cache Storage with SME product images, hero/sample
- * images, and the static SME catalog JSON on app boot so Marketplace & Trip Planner
- * remain 100% functional during full offline sessions even if unvisited beforehand.
+ * images, and the static SME catalog JSON on app boot.
  */
 export async function prewarmOfflineAssetsCache(): Promise<void> {
   if (typeof window === 'undefined' || !navigator.onLine) return;
@@ -839,8 +675,6 @@ export async function prewarmOfflineAssetsCache(): Promise<void> {
       );
     }
   } catch {
-    // Cache Storage may be restricted in some private contexts; localStorage still serves data
+    // Cache Storage may be restricted in some private contexts
   }
 }
-
-

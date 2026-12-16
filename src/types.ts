@@ -4,48 +4,57 @@ export type ThemeMode = 'light' | 'dark';
 
 export type TravelerRole = 'tourist' | 'resident';
 
-export type MembershipTier = 'explorer' | 'plus' | 'family';
+export type DoorMode = 'welcome' | 'explore' | 'shop';
 
-export interface MembershipSubscriptionState {
-  tier: MembershipTier;
-  status: 'active';
-  billingCycle: 'free' | 'trip' | 'monthly';
-  activatedAt: string;
-  renewalDate: string | null;
-  autoRenew: boolean;
-}
+export type ExploreTabId = 'home' | 'planner' | 'radar';
 
-export interface MembershipInvoiceEntry {
-  invoiceId: string;
-  tier: MembershipTier;
-  billingCycle: 'free' | 'trip' | 'monthly';
-  amountOmr: number;
-  methodLabel: string;
-  last4?: string;
-  status: 'paid';
-  paidAt: string;
-  renewalDate: string | null;
-}
+export type ShopTabId = 'home' | 'browse' | 'saved';
 
-export type TabId = 'home' | 'scanner' | 'planner' | 'radar' | 'marketplace';
+export type TabId = ExploreTabId | ShopTabId;
 
-export type TravelStyle = 'solo' | 'family' | 'adventure';
+export type ShopCategoryId =
+  | 'all'
+  | 'gifts'
+  | 'food-honey'
+  | 'crafts'
+  | 'perfume-frankincense'
+  | 'stays-camps'
+  | 'guides-4x4';
+
+export type ShopRegionId =
+  | 'all'
+  | 'jebel-akhdar'
+  | 'nizwa'
+  | 'muscat'
+  | 'dhofar'
+  | 'sharqiyah'
+  | 'batinah';
+
+export type ShopBusinessType = 'maker' | 'guide' | 'rental' | 'camp';
+
+export type MembershipTier = 'explorer' | 'plus';
 
 export interface SmeProduct {
   id: string;
+  safarCode: string;
   nameEn: string;
   nameAr: string;
   artisanEn: string;
   artisanAr: string;
   villageEn: string;
   villageAr: string;
-  category: 'botanicals' | 'pottery' | 'culinary';
+  category: 'botanicals' | 'pottery' | 'culinary' | 'stays' | 'guides' | 'gifts';
+  shopCategory: Exclude<ShopCategoryId, 'all'>;
+  shopRegionId: Exclude<ShopRegionId, 'all'>;
+  regionLabelEn: string;
+  regionLabelAr: string;
   categoryLabelEn: string;
   categoryLabelAr: string;
   priceOmr: number;
   unitEn: string;
   unitAr: string;
   imageUrl: string;
+  placeImageUrl?: string;
   shortDescEn: string;
   shortDescAr: string;
   storyEn: string;
@@ -54,10 +63,30 @@ export interface SmeProduct {
   harvestMethodAr: string;
   pickupDeliveryOptionsEn: string[];
   pickupDeliveryOptionsAr: string[];
-  riyadaVerified: boolean;
+  listingStatus: 'sample' | 'pending';
   featuredPartner?: boolean;
   whatsappPhone: string;
   inStock: boolean;
+}
+
+export interface UserShopListing {
+  id: string;
+  safarCode: string;
+  businessName: string;
+  businessType: ShopBusinessType;
+  regionId: Exclude<ShopRegionId, 'all'>;
+  regionLabelEn: string;
+  regionLabelAr: string;
+  shortDescription: string;
+  whatsappNumber: string;
+  crOrRiyadaNumber?: string;
+  sampleItemName: string;
+  samplePriceOmr: number;
+  featuredRequested: boolean;
+  listingStatus: 'pending';
+  confirmedSalesCount: number;
+  submittedAt: string;
+  synced: boolean;
 }
 
 export interface TripWeatherDayForecast {
@@ -87,17 +116,25 @@ export type SmePartnerCraftCategory =
   | 'pottery'
   | 'culinary'
   | 'textiles'
-  | 'frankincense';
-
-export type RiyadaCardStatus = 'active_riyada' | 'in_progress' | 'craft_permit';
+  | 'frankincense'
+  | 'guide'
+  | 'rental'
+  | 'camp';
 
 export interface SmePartnerApplication {
   id: string;
+  safarCode: string;
   businessName: string;
+  businessType: ShopBusinessType;
   villageWilayat: string;
+  region: string;
+  shortDescription: string;
   craftCategory: SmePartnerCraftCategory;
-  riyadaStatus: RiyadaCardStatus;
-  listingTier?: 'standard' | 'featured_15_omr';
+  crOrRiyadaNumber?: string;
+  sampleItemName?: string;
+  samplePriceOmr?: number;
+  featureRequested: boolean;
+  listingStatus: 'Pending check';
   whatsappNumber: string;
   notes: string;
   submittedAt: string;
@@ -115,27 +152,6 @@ export interface TripPlanItem {
   originalPriceOmr?: number;
   quantity: number;
   imageUrl?: string;
-}
-
-export interface ScanAnalysisResult {
-  productNameEn: string;
-  productNameAr: string;
-  categoryEn: string;
-  categoryAr: string;
-  detectedTextOriginal: string;
-  translatedTextEn: string;
-  translatedTextAr: string;
-  ingredientsOrMaterialsEn: string[];
-  ingredientsOrMaterialsAr: string[];
-  culturalSignificanceEn: string;
-  culturalSignificanceAr: string;
-  estimatedFairPriceOmrMin: number;
-  estimatedFairPriceOmrMax: number;
-  priceContextEn: string;
-  priceContextAr: string;
-  recommendedSmeId: string;
-  recommendedSmeReasonEn: string;
-  recommendedSmeReasonAr: string;
 }
 
 export interface ItineraryActivity {
@@ -241,7 +257,6 @@ export interface TripRating {
 }
 
 export type AppFeedbackCategory =
-  | 'scanner'
   | 'planner'
   | 'radar'
   | 'marketplace'
@@ -268,11 +283,6 @@ export interface PilotWaitlistEntry {
   note?: string;
   createdAt: string;
   synced: boolean;
-}
-
-export interface DailyScanUsage {
-  dateKey: string;
-  count: number;
 }
 
 export interface DailyChatUsage {
@@ -381,25 +391,19 @@ export interface HeritageGeofence {
   visitingHoursAr: string;
 }
 
-export interface TrafficRouteAdvisor {
+export interface SayItPhrase {
   id: string;
-  regionId: OmanRegionId;
-  placeNameEn: string;
-  placeNameAr: string;
-  corridorEn: string;
-  corridorAr: string;
-  distanceKm: number;
-  driveMinutesQuiet: number;
-  driveMinutesWeekend: number;
-  fourByFourRequired: boolean;
-  dayNotesEn: Record<DayKey, string>;
-  dayNotesAr: Record<DayKey, string>;
-  bestDepartureEn: string;
-  bestDepartureAr: string;
-  congestionByDay: {
-    dayKey: DayKey;
-    level: 'quiet' | 'moderate' | 'heavy';
-    score: number;
-    driveMinutes: number;
-  }[];
+  english: string;
+  arabic: string;
+  transliteration: string;
+}
+
+export interface OmanRealFact {
+  id: string;
+  stat: string;
+  labelEn: string;
+  labelAr: string;
+  sourceEn: string;
+  sourceAr: string;
+  featuredInShop?: boolean;
 }

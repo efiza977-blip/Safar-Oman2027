@@ -10,7 +10,6 @@ import {
   Navigation,
   Clock,
   AlertTriangle,
-  Car,
   Plus,
   Check,
   Trash2,
@@ -22,17 +21,13 @@ import {
   X,
   PhoneCall,
   LifeBuoy,
-  Route,
-  Gauge,
   WifiOff,
 } from 'lucide-react';
-import type { DayKey, Language, OmanRegionId, WeatherZone } from '../types';
-import { TRAFFIC_ROUTES } from '../data/omanData';
+import type { Language, OmanRegionId, WeatherZone } from '../types';
 import {
   OMAN_CITIES,
   OMAN_REGIONS,
   PACDA_EMERGENCY_BY_REGION,
-  TRAFFIC_ORIGIN_HUBS,
 } from '../data/omanLocations';
 import { UI_COPY } from '../i18n/translations';
 import {
@@ -48,19 +43,6 @@ interface WadiRadarTabProps {
   isOffline: boolean;
 }
 
-const ALL_DAYS: DayKey[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-
-const DESTINATION_COORDS: Record<string, { lat: number; lng: number }> = {
-  'muscat-mabela-expressway': { lat: 23.6716, lng: 58.1336 },
-  'muscat-jebel-akhdar': { lat: 23.0731, lng: 57.6694 },
-  'muscat-wadi-shab': { lat: 22.8384, lng: 59.2454 },
-  'muscat-nakhal-rustaq': { lat: 23.3944, lng: 57.8292 },
-  'nizwa-hoota-shams': { lat: 23.1167, lng: 57.3167 },
-  'bidiyah-wahiba-sands': { lat: 22.4489, lng: 58.8031 },
-  'salalah-wadi-darbat': { lat: 17.1014, lng: 54.4533 },
-  'batinah-sohar-highway': { lat: 23.5861, lng: 56.5442 },
-};
-
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
   const R = 6371;
@@ -71,19 +53,6 @@ function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): nu
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
-}
-
-function formatDurationMinutes(minutes: number, isAr: boolean): string {
-  const rounded = Math.max(15, Math.round(minutes));
-  if (rounded < 60) {
-    return isAr ? `~${rounded} دقيقة` : `~${rounded} min`;
-  }
-  const hrs = Math.floor(rounded / 60);
-  const mins = rounded % 60;
-  if (isAr) {
-    return mins > 0 ? `~${hrs} س ${mins} د` : `~${hrs} ساعة`;
-  }
-  return mins > 0 ? `~${hrs}h ${mins}m` : `~${hrs}h`;
 }
 
 export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
@@ -112,13 +81,6 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
   // Safety Support (PACDA / CDAA) Modal State
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [safetyRegionId, setSafetyRegionId] = useState<OmanRegionId>('muscat');
-
-  // Minimal 2-Option Traffic & Crowd Advisor State
-  const [trafficMode, setTrafficMode] = useState<'route' | 'traffic'>('route');
-  const [selectedDay, setSelectedDay] = useState<DayKey | null>(null);
-  const [fromHubId, setFromHubId] = useState<string>('');
-  const [toPlaceId, setToPlaceId] = useState<string>('');
-  const [singlePlaceId, setSinglePlaceId] = useState<string>('');
 
   // Minimized GPS Cultural Etiquette Alerts State (auto-expands when offline for quick access)
   const [geofenceExpanded, setGeofenceExpanded] = useState(false);
@@ -175,7 +137,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
         });
       } catch (err) {
         setHasLiveWeather(false);
-        setWeatherError(err instanceof Error ? err.message : 'Unable to reach Open-Meteo.');
+        setWeatherError(err instanceof Error ? err.message : 'Live weather unavailable right now.');
       } finally {
         setWeatherLoading(false);
       }
@@ -337,72 +299,6 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
     : null;
   const isInsideSelected =
     distanceToSelected !== null && distanceToSelected <= activeGeofence.radiusKm;
-
-  // Minimal Traffic & Crowd Advisor Result Computation
-  const trafficResult = useMemo(() => {
-    if (!selectedDay) return null;
-
-    if (trafficMode === 'route') {
-      if (!fromHubId || !toPlaceId) return null;
-      const fromHub = TRAFFIC_ORIGIN_HUBS.find((h) => h.id === fromHubId);
-      const toRoute = TRAFFIC_ROUTES.find((r) => r.id === toPlaceId);
-      if (!fromHub || !toRoute) return null;
-
-      const dayMetric =
-        toRoute.congestionByDay.find((d) => d.dayKey === selectedDay) ??
-        toRoute.congestionByDay[0];
-      const destCoords = DESTINATION_COORDS[toRoute.id];
-
-      let distanceKm = toRoute.distanceKm;
-      let estMinutes = dayMetric.driveMinutes;
-
-      if (destCoords) {
-        const straightKm = haversineKm(fromHub.lat, fromHub.lng, destCoords.lat, destCoords.lng);
-        const roadKm = Math.max(18, Math.round(straightKm * 1.28));
-        distanceKm = roadKm;
-        const baseDriveMin = Math.round((roadKm / 82) * 60 + (toRoute.fourByFourRequired ? 18 : 6));
-        const congestionDelayMin = Math.round((dayMetric.score / 100) * (roadKm > 250 ? 45 : 35));
-        estMinutes = baseDriveMin + congestionDelayMin;
-      }
-
-      return {
-        routeLabelEn: `${fromHub.nameEn} → ${toRoute.placeNameEn}`,
-        routeLabelAr: `${fromHub.nameAr} ← ${toRoute.placeNameAr}`,
-        corridorNoteEn: toRoute.corridorEn,
-        corridorNoteAr: toRoute.corridorAr,
-        distanceKm,
-        estMinutes,
-        fourByFourRequired: toRoute.fourByFourRequired,
-        metric: dayMetric,
-        dayNoteEn: toRoute.dayNotesEn[selectedDay],
-        dayNoteAr: toRoute.dayNotesAr[selectedDay],
-        bestDepartureEn: toRoute.bestDepartureEn,
-        bestDepartureAr: toRoute.bestDepartureAr,
-      };
-    }
-
-    if (!singlePlaceId) return null;
-    const targetRoute = TRAFFIC_ROUTES.find((r) => r.id === singlePlaceId);
-    if (!targetRoute) return null;
-    const dayMetric =
-      targetRoute.congestionByDay.find((d) => d.dayKey === selectedDay) ??
-      targetRoute.congestionByDay[0];
-
-    return {
-      routeLabelEn: targetRoute.placeNameEn,
-      routeLabelAr: targetRoute.placeNameAr,
-      corridorNoteEn: targetRoute.corridorEn,
-      corridorNoteAr: targetRoute.corridorAr,
-      distanceKm: targetRoute.distanceKm,
-      estMinutes: dayMetric.driveMinutes,
-      fourByFourRequired: targetRoute.fourByFourRequired,
-      metric: dayMetric,
-      dayNoteEn: targetRoute.dayNotesEn[selectedDay],
-      dayNoteAr: targetRoute.dayNotesAr[selectedDay],
-      bestDepartureEn: targetRoute.bestDepartureEn,
-      bestDepartureAr: targetRoute.bestDepartureAr,
-    };
-  }, [selectedDay, trafficMode, fromHubId, toPlaceId, singlePlaceId]);
 
   return (
     <section aria-labelledby="radar-heading" className="space-y-5">
@@ -678,7 +574,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
                 key={city.id}
                 type="button"
                 onClick={() => setSelectedCityId(city.id)}
-                className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-[#0E4D52] border-[#0E4D52] dark:bg-[#146B72] dark:border-[#146B72] text-white'
                     : 'bg-[#F6F2EA] border-transparent text-[#1D1B18] hover:bg-[#EBE3D5] dark:bg-[#1B2326] dark:text-[#F4EFE6] dark:hover:bg-[#222C30]'
@@ -700,7 +596,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
             <button
               type="button"
               onClick={() => fetchWeatherForIds(requestedCityIds, true)}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium cursor-pointer shrink-0 self-start sm:self-auto"
+              className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium cursor-pointer shrink-0 self-start sm:self-auto"
             >
               {t.refreshWeather}
             </button>
@@ -927,7 +823,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
                       type="button"
                       onClick={() => handleTogglePinCity(id)}
                       aria-label={t.removePlaceBtn}
-                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-[#5C554C] dark:text-[#BDB4A6] hover:text-red-700 hover:bg-red-50 dark:hover:text-red-300 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center rounded-lg text-[#5C554C] dark:text-[#BDB4A6] hover:text-red-700 hover:bg-red-50 dark:hover:text-red-300 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -954,233 +850,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
         )}
       </div>
 
-      {/* Section 2: Minimal Traffic & Crowd Advisor (2 Clear Options + On-Demand Single Day Result) */}
-      <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 pb-4">
-          <div className="space-y-1">
-            <h3 className="font-display-serif text-lg sm:text-xl lg:text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-              {t.trafficTitle}
-            </h3>
-            <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6]">
-              {t.trafficSubtitle}
-            </p>
-          </div>
-
-          {/* Two Clear User Option Modes */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1 rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 shrink-0">
-            <button
-              type="button"
-              onClick={() => setTrafficMode('route')}
-              className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                trafficMode === 'route'
-                  ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white font-semibold'
-                  : 'text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
-              }`}
-            >
-              <Route className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.modeRouteBtn}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTrafficMode('traffic')}
-              className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                trafficMode === 'traffic'
-                  ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white font-semibold'
-                  : 'text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
-              }`}
-            >
-              <Gauge className="w-3.5 h-3.5 shrink-0" />
-              <span>{t.modeTrafficBtn}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Step 1: Choose Day of the Week */}
-        <div className="space-y-2">
-          <div className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-            {t.dayStepLabel}
-          </div>
-          <div className="grid grid-cols-4 sm:grid-cols-7 gap-1 sm:gap-1.5 p-1 rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12">
-            {ALL_DAYS.map((dayKey) => {
-              const active = selectedDay === dayKey;
-              return (
-                <button
-                  key={dayKey}
-                  type="button"
-                  onClick={() => setSelectedDay(dayKey)}
-                  className={`min-h-[40px] px-1.5 sm:px-2 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white font-semibold'
-                      : 'text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
-                  }`}
-                >
-                  {t.daysShort[dayKey]}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Step 2: Choose Origin -> Destination OR Single Place */}
-        {trafficMode === 'route' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                {t.fromLabel}
-              </span>
-              <select
-                value={fromHubId}
-                onChange={(e) => setFromHubId(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#1D1B18]/18 bg-[#FBF9F5] text-sm font-medium text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6]"
-              >
-                <option value="">{t.selectFromPlaceholder}</option>
-                {TRAFFIC_ORIGIN_HUBS.map((hub) => (
-                  <option key={hub.id} value={hub.id}>
-                    {isAr ? hub.nameAr : hub.nameEn}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                {t.toLabel}
-              </span>
-              <select
-                value={toPlaceId}
-                onChange={(e) => setToPlaceId(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#1D1B18]/18 bg-[#FBF9F5] text-sm font-medium text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6]"
-              >
-                <option value="">{t.selectToPlaceholder}</option>
-                {TRAFFIC_ROUTES.map((route) => (
-                  <option key={route.id} value={route.id}>
-                    {isAr ? route.placeNameAr : route.placeNameEn}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        ) : (
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-              {t.placeStepLabel}
-            </span>
-            <select
-              value={singlePlaceId}
-              onChange={(e) => setSinglePlaceId(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#1D1B18]/18 bg-[#FBF9F5] text-sm font-medium text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6]"
-            >
-              <option value="">{t.selectPlacePlaceholder}</option>
-              {TRAFFIC_ROUTES.map((route) => (
-                <option key={route.id} value={route.id}>
-                  {isAr ? route.placeNameAr : route.placeNameEn}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        {/* Reveal ONLY when Day AND Place/Route are selected */}
-        {!trafficResult || !selectedDay ? (
-          <div className="p-5 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-dashed border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6]">
-            {t.emptyTrafficPrompt}
-          </div>
-        ) : (
-          <div className="p-5 sm:p-6 rounded-2xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#0E4D52] dark:text-[#5DC2C9]">
-                  <span>{t.daysFull[selectedDay]} · {t.routePathLabel}</span>
-                  <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300/80 text-amber-900 dark:bg-amber-950/50 dark:border-amber-700/60 dark:text-amber-200 text-[11px] font-semibold">
-                    {t.typicalPatternsNote}
-                  </span>
-                </div>
-                <h4 className="font-display-serif text-xl sm:text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                  {isAr ? trafficResult.routeLabelAr : trafficResult.routeLabelEn}
-                </h4>
-                <div className="text-xs text-[#5C554C] dark:text-[#BDB4A6] flex flex-wrap items-center gap-2">
-                  <span>{isAr ? trafficResult.corridorNoteAr : trafficResult.corridorNoteEn}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">~{trafficResult.distanceKm} km</span>
-                  <span className="text-[11px] text-[#8B4E20] dark:text-[#E4B887]">
-                    ({t.map.approxDistanceNote})
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Car className="w-3.5 h-3.5" />
-                    <span>
-                      {trafficResult.fourByFourRequired ? t.fourByFourBadge : t.sedanOkBadge}
-                    </span>
-                  </span>
-                </div>
-              </div>
-
-              <div className="text-start sm:text-end shrink-0">
-                <div className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                  {t.estTravelTimeLabel}
-                </div>
-                <div className="font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                  {formatDurationMinutes(trafficResult.estMinutes, isAr)}
-                </div>
-              </div>
-            </div>
-
-            {/* Single Traffic Bar for the Selected Day Only */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                  {t.trafficLevelLabel} ({t.daysFull[selectedDay]})
-                </span>
-                <span
-                  className={`font-mono tabular-nums font-semibold ${
-                    trafficResult.metric.level === 'quiet'
-                      ? 'text-[#0E4D52] dark:text-[#5DC2C9]'
-                      : trafficResult.metric.level === 'moderate'
-                        ? 'text-[#8B4E20] dark:text-[#E4B887]'
-                        : 'text-red-700 dark:text-red-400'
-                  }`}
-                >
-                  {t.levels[trafficResult.metric.level]} · {trafficResult.metric.score}%
-                </span>
-              </div>
-              <div className="h-3 w-full rounded-full bg-[#EBE3D5] dark:bg-[#0D1112] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    trafficResult.metric.level === 'quiet'
-                      ? 'bg-[#0E4D52] dark:bg-[#5DC2C9]'
-                      : trafficResult.metric.level === 'moderate'
-                        ? 'bg-[#B56E37] dark:bg-[#E4B887]'
-                        : 'bg-red-600 dark:bg-red-500'
-                  }`}
-                  style={{ width: `${trafficResult.metric.score}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-white dark:bg-[#151C1E] border border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 space-y-1">
-                <div className="font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                  {t.dayAdvisoryLabel}
-                </div>
-                <p className="text-[#1D1B18]/85 dark:text-[#F4EFE6]/85 leading-relaxed">
-                  {isAr ? trafficResult.dayNoteAr : trafficResult.dayNoteEn}
-                </p>
-              </div>
-              <div className="p-3.5 rounded-xl bg-white dark:bg-[#151C1E] border border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 space-y-1">
-                <div className="font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                  {t.bestDeparture}
-                </div>
-                <p className="text-[#1D1B18]/85 dark:text-[#F4EFE6]/85 leading-relaxed">
-                  {isAr ? trafficResult.bestDepartureAr : trafficResult.bestDepartureEn}
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Section 3: Minimized GPS Cultural Etiquette Alerts Bar (Collapsible) */}
+      {/* Minimized GPS Cultural Etiquette Alerts Bar (Collapsible) */}
       <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start sm:items-center gap-3">
@@ -1213,7 +883,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
                 setSelectedGeofenceId(e.target.value);
                 setGeofenceExpanded(true);
               }}
-              className="min-h-[40px] w-full sm:w-auto sm:max-w-[230px] px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] text-xs font-medium text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6]"
+              className="min-h-[44px] sm:min-h-[40px] w-full sm:w-auto sm:max-w-[230px] px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] text-xs font-medium text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6]"
             >
               {filteredGeofences.map((site) => (
                 <option key={site.id} value={site.id}>
@@ -1226,7 +896,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
               type="button"
               onClick={handleCheckGps}
               disabled={gpsStatus === 'locating'}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#0E4D52] text-[#0E4D52] hover:bg-[#0E4D52]/8 dark:border-[#5DC2C9] dark:text-[#5DC2C9] dark:hover:bg-[#5DC2C9]/10 text-xs font-medium whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#0E4D52] text-[#0E4D52] hover:bg-[#0E4D52]/8 dark:border-[#5DC2C9] dark:text-[#5DC2C9] dark:hover:bg-[#5DC2C9]/10 text-xs font-medium whitespace-nowrap cursor-pointer"
             >
               <Navigation className="w-3.5 h-3.5" />
               <span>{gpsStatus === 'locating' ? t.checkingGps : t.checkGpsBtn}</span>
@@ -1235,7 +905,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
             <button
               type="button"
               onClick={() => setGeofenceExpanded((prev) => !prev)}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F6F2EA] hover:bg-[#EBE3D5] text-[#1D1B18] dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:text-[#F4EFE6] text-xs font-medium whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F6F2EA] hover:bg-[#EBE3D5] text-[#1D1B18] dark:bg-[#1B2326] dark:hover:bg-[#222C30] dark:text-[#F4EFE6] text-xs font-medium whitespace-nowrap cursor-pointer"
             >
               <span>{geofenceExpanded ? t.hideEtiquetteBtn : t.showEtiquetteBtn}</span>
               {geofenceExpanded ? (
@@ -1336,7 +1006,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
                 type="button"
                 onClick={() => setSafetyModalOpen(false)}
                 aria-label={t.safetySupportClose}
-                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl text-[#5C554C] dark:text-[#BDB4A6] hover:bg-[#F6F2EA] dark:hover:bg-[#1B2326] cursor-pointer"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] inline-flex items-center justify-center rounded-xl text-[#5C554C] dark:text-[#BDB4A6] hover:bg-[#F6F2EA] dark:hover:bg-[#1B2326] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1350,7 +1020,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
               <select
                 value={safetyRegionId}
                 onChange={(e) => setSafetyRegionId(e.target.value as OmanRegionId)}
-                className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] text-sm font-medium text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6]"
+                className="w-full min-h-[44px] sm:min-h-[42px] px-3 py-2 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] text-sm font-medium text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6]"
               >
                 {OMAN_REGIONS.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -1396,7 +1066,7 @@ export function WadiRadarTab({ lang, isOffline }: WadiRadarTabProps) {
               <button
                 type="button"
                 onClick={() => setSafetyModalOpen(false)}
-                className="min-h-[42px] px-5 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium cursor-pointer"
+                className="min-h-[44px] sm:min-h-[42px] px-5 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium cursor-pointer"
               >
                 {t.safetySupportClose}
               </button>

@@ -432,22 +432,3 @@ export const PACDA_EMERGENCY_BY_REGION: Record<OmanCityDef['regionId'], Regional
     guidanceAr: 'اتصل على 9999 (يتطلب إشارة شبكة) لحالات الطوارئ البحرية أو الجبلية في خصب وطرق الوسطى.',
   },
 };
-
-export interface TrafficOriginHub {
-  id: string;
-  nameEn: string;
-  nameAr: string;
-  lat: number;
-  lng: number;
-}
-
-export const TRAFFIC_ORIGIN_HUBS: TrafficOriginHub[] = [
-  { id: 'muscat', nameEn: 'Muscat (Muttrah / Qurum)', nameAr: 'مسقط (مطرح / القرم)', lat: 23.6015, lng: 58.485 },
-  { id: 'mabela', nameEn: 'Mabela & Al Seeb', nameAr: 'المعبيلة والسيب', lat: 23.6716, lng: 58.1336 },
-  { id: 'barka', nameEn: 'Barka', nameAr: 'بركاء', lat: 23.6787, lng: 57.8861 },
-  { id: 'sohar', nameEn: 'Sohar', nameAr: 'صحار', lat: 24.3461, lng: 56.7075 },
-  { id: 'nizwa', nameEn: 'Nizwa', nameAr: 'نزوى', lat: 22.9333, lng: 57.5303 },
-  { id: 'sur', nameEn: 'Sur', nameAr: 'صور', lat: 22.5667, lng: 59.5289 },
-  { id: 'salalah', nameEn: 'Salalah', nameAr: 'صلالة', lat: 17.0151, lng: 54.0924 },
-];
-

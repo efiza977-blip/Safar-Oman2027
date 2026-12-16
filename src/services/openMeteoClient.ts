@@ -11,6 +11,17 @@ const CITY_BY_ID = new Map(OMAN_CITIES.map((c) => [c.id, c]));
 
 const WEATHER_CACHE_TTL_MS = 120_000;
 const FORECAST_CACHE_TTL_MS = 180_000;
+const WEATHER_FETCH_TIMEOUT_MS = 10_000;
+
+async function fetchWeatherWithTimeout(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), WEATHER_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 const cityWeatherCache = new Map<string, { timestamp: number; data: WeatherZone }>();
 const tripForecastCache = new Map<string, { timestamp: number; data: TripLocationForecast }>();
@@ -91,7 +102,7 @@ export async function fetchLiveOmanWeather(
       cityIds: requestedIds.join(','),
       ...(forceRefresh ? { refresh: '1' } : {}),
     });
-    const proxyRes = await fetch(`/api/weather?${query.toString()}`);
+    const proxyRes = await fetchWeatherWithTimeout(`/api/weather?${query.toString()}`);
     const contentType = proxyRes.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       const proxyData = (await proxyRes.json()) as {
@@ -138,7 +149,9 @@ export async function fetchLiveOmanWeather(
     const lngs = missingCities.map((l) => l.longitude).join(',');
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&hourly=precipitation_probability&forecast_days=1&timezone=Asia%2FMuscat`;
 
-    const upstream = await fetch(url);
+    const upstream = await fetchWeatherWithTimeout(url).catch(() => {
+      throw new Error('Live weather timed out on slow connection. Please retry.');
+    });
     if (!upstream.ok) {
       throw new Error(`Open-Meteo service returned HTTP ${upstream.status}. Please retry shortly.`);
     }
@@ -240,7 +253,7 @@ export async function fetchTripForecast3Day(
       cityIds: requestedIds.join(','),
       ...(forceRefresh ? { refresh: '1' } : {}),
     });
-    const proxyRes = await fetch(`/api/trip-forecast?${query.toString()}`);
+    const proxyRes = await fetchWeatherWithTimeout(`/api/trip-forecast?${query.toString()}`);
     const contentType = proxyRes.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
       const proxyData = (await proxyRes.json()) as {
@@ -286,7 +299,9 @@ export async function fetchTripForecast3Day(
     const lngs = missingCities.map((l) => l.longitude).join(',');
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&forecast_days=3&timezone=Asia%2FMuscat`;
 
-    const upstream = await fetch(url);
+    const upstream = await fetchWeatherWithTimeout(url).catch(() => {
+      throw new Error('3-day weather forecast timed out. Please retry shortly.');
+    });
     if (!upstream.ok) {
       throw new Error(
         `Open-Meteo 3-day forecast returned HTTP ${upstream.status}. Please retry shortly.`

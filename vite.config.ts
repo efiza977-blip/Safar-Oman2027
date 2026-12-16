@@ -13,7 +13,7 @@ function getPrecacheImageEntries() {
     .filter((file) => /\.(jpg|jpeg|png|webp|svg)$/i.test(file))
     .map((file) => ({
       url: `/src/assets/images/${file}`,
-      revision: '20261127-v1',
+      revision: '20261215-v2',
     }));
 }
 
@@ -39,7 +39,7 @@ export default defineConfig(() => {
           name: 'Safar Oman · Your local friend in Oman',
           short_name: 'Safar Oman',
           description:
-            'Plan safer trips: 4x4 route warnings, flash-flood alerts and Arabic label translation, even offline.',
+            'Explore Oman with Sadeeqti and Wadi Radar flood safety, and shop local Omani small businesses.',
           theme_color: '#0E4D52',
           background_color: '#F6F2EA',
           display: 'standalone',
@@ -71,6 +71,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           additionalManifestEntries: imagePrecacheEntries,
           navigateFallback: '/index.html',
+          ignoreURLParametersMatching: [/^demo$/],
           runtimeCaching: [
             {
               urlPattern: /\/src\/assets\/images\/.*\.(?:png|jpg|jpeg|svg|webp)$/i,

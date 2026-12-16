@@ -1,6 +1,16 @@
 import { useEffect } from 'react';
-import { X, PhoneCall, ShieldAlert, Database, MapPin, Camera } from 'lucide-react';
+import {
+  X,
+  PhoneCall,
+  ShieldAlert,
+  Database,
+  MapPin,
+  Store,
+  BarChart3,
+  Compass,
+} from 'lucide-react';
 import type { Language } from '../types';
+import { OMAN_REAL_FACTS } from '../data/omanData';
 import { UI_COPY } from '../i18n/translations';
 
 interface AboutSafetyModalProps {
@@ -11,6 +21,7 @@ interface AboutSafetyModalProps {
 
 export function AboutSafetyModal({ open, lang, onClose }: AboutSafetyModalProps) {
   const t = UI_COPY[lang].aboutSafety;
+  const isAr = lang === 'ar';
 
   useEffect(() => {
     if (!open) return;
@@ -46,60 +57,97 @@ export function AboutSafetyModal({ open, lang, onClose }: AboutSafetyModalProps)
             type="button"
             onClick={onClose}
             aria-label={t.closeBtn}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-[#1D1B18]/15 bg-white text-[#1D1B18] hover:bg-[#EFE9DF] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] dark:hover:bg-[#222C30] cursor-pointer"
+            className="min-h-[48px] min-w-[48px] inline-flex items-center justify-center rounded-xl border border-[#1D1B18]/15 bg-white text-[#1D1B18] hover:bg-[#EFE9DF] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] dark:hover:bg-[#222C30] cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="space-y-4">
           {/* Emergency Disclaimer */}
-          <div className="p-4 rounded-xl bg-red-50/80 dark:bg-red-950/35 border border-red-200 dark:border-red-800/45 space-y-2">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-red-900 dark:text-red-200">
+          <div className="p-4 rounded-xl bg-red-50/80 dark:bg-red-950/35 border border-red-200 dark:border-red-800/45 space-y-2.5">
+            <div className="flex items-center gap-2 text-sm font-semibold text-red-900 dark:text-red-200">
               <ShieldAlert className="w-4 h-4 shrink-0" />
               <span>{t.emergencyHeading}</span>
             </div>
-            <p className="text-xs sm:text-sm text-red-950/85 dark:text-red-100/90 leading-relaxed">
+            <p className="text-base text-red-950/85 dark:text-red-100/90 leading-relaxed">
               {t.emergencyBody}
             </p>
             <a
               href="tel:9999"
-              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs sm:text-sm font-semibold"
+              className="min-h-[48px] inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-sm font-semibold"
             >
               <PhoneCall className="w-4 h-4 shrink-0" />
               <span>{t.emergencyCta}</span>
             </a>
           </div>
 
+          {/* How Safar Oman Works */}
+          <div className="p-4 rounded-xl bg-white dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-1.5">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#8B4E20] dark:text-[#E4B887]">
+              <Store className="w-4 h-4 shrink-0" />
+              <span>{t.businessModelHeading}</span>
+            </div>
+            <p className="text-base text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
+              {t.businessModelBody}
+            </p>
+          </div>
+
+          {/* Real Sourced Oman Facts */}
+          <div className="p-4 rounded-xl bg-white dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+              <BarChart3 className="w-4 h-4 shrink-0" />
+              <span>{t.realFactsHeading}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {OMAN_REAL_FACTS.map((fact) => (
+                <div
+                  key={fact.id}
+                  className="p-3 rounded-xl bg-[#FBF9F5] dark:bg-[#151C1E] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/10 space-y-1"
+                >
+                  <div className="font-mono text-2xl font-bold text-[#0E4D52] dark:text-[#5DC2C9]">
+                    {fact.stat}
+                  </div>
+                  <div className="text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
+                    {isAr ? fact.labelAr : fact.labelEn}
+                  </div>
+                  <div className="text-xs text-[#5C554C] dark:text-[#BDB4A6] leading-snug">
+                    {isAr ? fact.sourceAr : fact.sourceEn}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* Data Sources */}
           <div className="p-4 rounded-xl bg-white dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-1.5">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
               <Database className="w-4 h-4 shrink-0" />
               <span>{t.dataSourcesHeading}</span>
             </div>
-            <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
+            <p className="text-base text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
               {t.dataSourcesBody}
             </p>
           </div>
 
-          {/* Pilot Accuracy Disclaimer */}
+          {/* Sample & Draft Disclaimer */}
           <div className="p-4 rounded-xl bg-white dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-1.5">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#8B4E20] dark:text-[#E4B887]">
-              <MapPin className="w-4 h-4 shrink-0" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#8B4E20] dark:text-[#E4B887]">
+              <Compass className="w-4 h-4 shrink-0" />
               <span>{t.accuracyHeading}</span>
             </div>
-            <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
+            <p className="text-base text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
               {t.accuracyBody}
             </p>
           </div>
 
-          {/* Camera & Location Privacy Note */}
+          {/* Location Privacy Note */}
           <div className="p-4 rounded-xl bg-white dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-1.5">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-              <Camera className="w-4 h-4 shrink-0" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+              <MapPin className="w-4 h-4 shrink-0" />
               <span>{t.privacyHeading}</span>
             </div>
-            <p className="text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
+            <p className="text-base text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
               {t.privacyBody}
             </p>
           </div>

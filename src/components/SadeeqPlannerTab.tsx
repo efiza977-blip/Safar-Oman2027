@@ -5,7 +5,6 @@ import {
   BookOpen,
   BookmarkCheck,
   CalendarCheck2,
-  Camera,
   Car,
   Check,
   CheckCircle2,
@@ -13,14 +12,17 @@ import {
   ChevronUp,
   ClipboardCheck,
   Clock,
+  CloudRain,
   Compass,
   Copy,
   Download,
   ExternalLink,
   Flower2,
+  Heart,
   Hotel,
   Link2,
   LocateFixed,
+  Lock,
   Map,
   MapPin,
   MessageCircle,
@@ -31,6 +33,7 @@ import {
   Share2,
   ShieldAlert,
   ShieldCheck,
+  ShoppingBasket,
   Sparkles,
   Star,
   SunMedium,
@@ -44,14 +47,15 @@ import {
 import type {
   HeritageStampEntry,
   Language,
-  MembershipTier,
   SadeeqChatMessage,
   SadeeqGemRecommendation,
   SadeeqPlannerResponse,
-  TabId,
+  ShopCategoryId,
+  ShopRegionId,
   TravelerRole,
   TripPlanItem,
   TripRating,
+  WeatherZone,
 } from '../types';
 import { CHARACTER_NAME, CHARACTER_NAME_AR } from '../constants/character';
 import {
@@ -76,7 +80,9 @@ import {
   incrementDailyChatUsage,
   isStoryPackSavedOffline,
   notifySafarStateChange,
+  readAllShopProducts,
   readCachedSadeeqState,
+  readCachedWeather,
   readFourByFourChecklist,
   readHeritageStamps,
   readMajlisGameScores,
@@ -88,6 +94,7 @@ import {
   saveStoryPackOffline,
   saveTripProgressMeta,
   saveTripRating,
+  saveWeatherCache,
   unlockHeritageStamp,
   type SavedSadeeqPlanEntry,
   type TripProgressPlanState,
@@ -104,19 +111,23 @@ import {
   FourByFourChecklistModal,
 } from './FourByFourChecklistModal';
 import { OfflineMajlisGames } from './OfflineMajlisGames';
+import { SayItInArabicCard } from './SayItInArabicCard';
 import { SadeeqtiAvatar } from './SadeeqtiAvatar';
 import {
   askSadeeqtiWithGemini,
   generateSadeeqPlanWithGemini,
 } from '../services/geminiClient';
+import { fetchLiveOmanWeather } from '../services/openMeteoClient';
 
 interface SadeeqPlannerTabProps {
   lang: Language;
   isOffline: boolean;
-  membershipTier: MembershipTier;
+  isPlusActive: boolean;
   tripItems: TripPlanItem[];
+  wishlistIds: string[];
+  onOpenSafarPlus: () => void;
   onAddBookingToPlan: (item: Omit<TripPlanItem, 'quantity'>) => void;
-  onNavigateTab?: (tab: TabId) => void;
+  onOpenShopLocal: (category?: ShopCategoryId, region?: ShopRegionId) => void;
 }
 
 type VehiclePlan = 'personal_4x4' | 'personal_2wd' | 'rental_4x4' | 'rental_2wd';
@@ -264,14 +275,18 @@ function StopCategoryIcon({ category }: { category: StoryPackStop['category'] })
 export function SadeeqPlannerTab({
   lang,
   isOffline,
-  membershipTier,
+  isPlusActive,
   tripItems,
+  wishlistIds,
+  onOpenSafarPlus,
   onAddBookingToPlan,
-  onNavigateTab,
+  onOpenShopLocal,
 }: SadeeqPlannerTabProps) {
   const t = UI_COPY[lang].planner;
   const ui = t.sadeeqtiUi;
-  const approxDistanceNote = UI_COPY[lang].radar.map.approxDistanceNote;
+  const safarPlusT = UI_COPY[lang].safarPlus;
+  const radarT = UI_COPY[lang].radar;
+  const approxDistanceNote = radarT.map.approxDistanceNote;
   const currency = UI_COPY[lang].currency;
   const isAr = lang === 'ar';
   const guideName = isAr ? CHARACTER_NAME_AR : CHARACTER_NAME;
@@ -280,6 +295,7 @@ export function SadeeqPlannerTab({
 
   // 1. Place Picker & Quick Setup visibility
   const [selectedPlaceId, setSelectedPlaceId] = useState<PlaceChipId | null>(() => {
+    if (isPlusActive && !initialCache?.plan) return 'jebel-akhdar';
     if (initialCache?.plan) {
       const hay = `${initialCache.plan.titleEn} ${initialCache.plan.recommendedGems
         .map((g) => g.nameEn)
@@ -294,7 +310,9 @@ export function SadeeqPlannerTab({
     return null;
   });
   const [customDestination, setCustomDestination] = useState('');
-  const [setupExpanded, setSetupExpanded] = useState<boolean>(() => !initialCache?.plan);
+  const [setupExpanded, setSetupExpanded] = useState<boolean>(
+    () => !initialCache?.plan
+  );
   const [activeSubTab, setActiveSubTab] = useState<PlannerSubTab>('stops');
   const [fullScheduleOpen, setFullScheduleOpen] = useState(false);
 
@@ -346,7 +364,10 @@ export function SadeeqPlannerTab({
   // Planner loading / error / plan state
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [plan, setPlan] = useState<SadeeqPlannerResponse | null>(() => initialCache?.plan ?? null);
+  const [plan, setPlan] = useState<SadeeqPlannerResponse | null>(() => {
+    if (initialCache?.plan) return initialCache.plan;
+    return null;
+  });
   const [selectedGuideId, setSelectedGuideId] = useState<string | null>(
     () => initialCache?.selectedGuideId ?? null
   );
@@ -407,9 +428,65 @@ export function SadeeqPlannerTab({
     readFourByFourChecklist()
   );
 
+  // Free Wadi Radar live flood warning inside Sadeeqti trip view
+  const [liveWadiZone, setLiveWadiZone] = useState<WeatherZone | null>(null);
+  const [liveWadiLoaded, setLiveWadiLoaded] = useState(false);
+
   useEffect(() => {
     saveFourByFourChecklist(checklist4x4Ids);
   }, [checklist4x4Ids]);
+
+  const activeRadarCityId = useMemo(() => {
+    if (selectedPlaceId === 'jebel-akhdar') return 'jebel-akhdar';
+    if (selectedPlaceId === 'nizwa') return 'nizwa';
+    if (selectedPlaceId === 'wahiba') return 'wahiba-bidiyah';
+    if (selectedPlaceId === 'wadi-shab') return 'wadi-shab-tiwi';
+    if (selectedPlaceId === 'muscat') return 'muscat-city';
+    if (startingCity === 'nizwa') return 'nizwa';
+    if (startingCity === 'sur') return 'sur-ras-al-jinz';
+    if (startingCity === 'salalah') return 'salalah';
+    if (startingCity === 'sohar') return 'sohar';
+    return 'muscat-city';
+  }, [selectedPlaceId, startingCity]);
+
+  const activeShopRegionId: Exclude<ShopRegionId, 'all'> = useMemo(() => {
+    if (selectedPlaceId === 'jebel-akhdar') return 'jebel-akhdar';
+    if (selectedPlaceId === 'nizwa') return 'nizwa';
+    if (selectedPlaceId === 'wahiba' || selectedPlaceId === 'wadi-shab') return 'sharqiyah';
+    if (selectedPlaceId === 'muscat') return 'muscat';
+    if (startingCity === 'nizwa') return 'nizwa';
+    if (startingCity === 'sur') return 'sharqiyah';
+    if (startingCity === 'salalah') return 'dhofar';
+    if (startingCity === 'sohar') return 'batinah';
+    return 'muscat';
+  }, [selectedPlaceId, startingCity]);
+
+  useEffect(() => {
+    const cached = readCachedWeather();
+    if (cached[activeRadarCityId]) {
+      setLiveWadiZone(cached[activeRadarCityId]);
+    }
+    if (isOffline) {
+      setLiveWadiLoaded(false);
+      return;
+    }
+    let cancelled = false;
+    fetchLiveOmanWeather([activeRadarCityId], false)
+      .then((res) => {
+        if (cancelled || res.zones.length === 0) return;
+        const zone = res.zones[0];
+        setLiveWadiZone(zone);
+        setLiveWadiLoaded(Boolean(res.liveLoaded));
+        const prev = readCachedWeather();
+        saveWeatherCache({ ...prev, [zone.id]: zone });
+      })
+      .catch(() => {
+        if (!cancelled) setLiveWadiLoaded(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRadarCityId, isOffline]);
 
   useEffect(() => {
     const refreshMeta = () => {
@@ -417,10 +494,14 @@ export function SadeeqPlannerTab({
       setRemainingChats(getRemainingDailyChats());
       setExplorerScore(getSafarExplorerScore(readMajlisGameScores()));
       setStoryPackSaved(isStoryPackSavedOffline(JEBEL_AKHDAR_AL_AYN_PACK.id));
+      const latestCache = readCachedSadeeqState();
+      if (latestCache?.plan && !plan) {
+        setPlan(latestCache.plan);
+      }
     };
     window.addEventListener('safar-oman-state-updated', refreshMeta);
     return () => window.removeEventListener('safar-oman-state-updated', refreshMeta);
-  }, []);
+  }, [plan]);
 
   useEffect(() => {
     if (!questsModalOpen) return;
@@ -540,16 +621,28 @@ export function SadeeqPlannerTab({
   };
 
   const handleDownloadGpx = (segment: OfflineMapSegment) => {
+    if (!isPlusActive) {
+      onOpenSafarPlus();
+      return;
+    }
     downloadGpxSegment(segment, lang);
     markSegmentSaved(segment.id);
   };
 
   const handleDownloadCard = (segment: OfflineMapSegment) => {
+    if (!isPlusActive) {
+      onOpenSafarPlus();
+      return;
+    }
     downloadOfflineHtmlCard(segment, lang);
     markSegmentSaved(segment.id);
   };
 
   const handleDownloadAllPlannedSegments = (gems: SadeeqGemRecommendation[]) => {
+    if (!isPlusActive) {
+      onOpenSafarPlus();
+      return;
+    }
     const uniqueSegments: OfflineMapSegment[] = [];
     const seen = new Set<string>();
     gems.forEach((gem) => {
@@ -689,6 +782,10 @@ export function SadeeqPlannerTab({
   };
 
   const handleSaveForOffline = () => {
+    if (!isPlusActive) {
+      onOpenSafarPlus();
+      return;
+    }
     saveStoryPackOffline(JEBEL_AKHDAR_AL_AYN_PACK.id);
     const offlinePlan =
       plan ??
@@ -727,10 +824,12 @@ export function SadeeqPlannerTab({
     window.setTimeout(() => setSavedOfflineNotice(false), 4000);
   };
 
+  const effectiveRemainingChats = Math.max(0, remainingChats);
+
   const handleSendAskSadeeqti = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = chatInput.trim();
-    if (!trimmed || chatLoading || isOffline || remainingChats <= 0) return;
+    if (!trimmed || chatLoading || isOffline || effectiveRemainingChats <= 0) return;
 
     const userMsg: SadeeqChatMessage = {
       id: `u-${Date.now()}`,
@@ -743,9 +842,6 @@ export function SadeeqPlannerTab({
     setChatInput('');
     setChatLoading(true);
 
-    incrementDailyChatUsage();
-    setRemainingChats(getRemainingDailyChats());
-
     try {
       const payload = await askSadeeqtiWithGemini({
         message: trimmed,
@@ -756,6 +852,8 @@ export function SadeeqPlannerTab({
           text: isAr ? m.textAr : m.textEn,
         })),
       });
+      incrementDailyChatUsage();
+      setRemainingChats(getRemainingDailyChats());
       setChatMessages((prev) => [
         ...prev,
         {
@@ -960,7 +1058,7 @@ export function SadeeqPlannerTab({
       total,
       difference: target - total,
     };
-  }, [plan, activeSpecGuide, selectedGuideId, totalDays, parsedBudget, excludedDelta, isRental, membershipTier]);
+  }, [plan, activeSpecGuide, selectedGuideId, totalDays, parsedBudget, excludedDelta, isRental]);
 
   const handleSubmitTripRating = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1089,18 +1187,39 @@ export function SadeeqPlannerTab({
     (s) => s.packId === JEBEL_AKHDAR_AL_AYN_PACK.id
   ).length;
 
+  const currentStep = selectedPlaceId === null ? 1 : setupExpanded ? 2 : 3;
+  const stepLabel = t.stepProgress
+    .replace('{current}', String(currentStep))
+    .replace('{total}', '3');
+
+  const allShopProducts = useMemo(() => readAllShopProducts(), [wishlistIds.length]);
+  const savedWishlistProducts = useMemo(
+    () => allShopProducts.filter((p) => wishlistIds.includes(p.id)),
+    [allShopProducts, wishlistIds]
+  );
+  const regionalShopMatches = useMemo(() => {
+    const regional = allShopProducts.filter((p) => p.shopRegionId === activeShopRegionId);
+    const base = regional.length > 0 ? regional : allShopProducts;
+    return base.slice(0, 3);
+  }, [allShopProducts, activeShopRegionId]);
+
   return (
     <section aria-labelledby="planner-heading" className="space-y-4">
-      {/* 1. Sadeeqti Intro Card + Big Destination Chips */}
+      {/* 1. Sadeeqti Intro Card + Step Progress + Big Destination Chips */}
       <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
         <div className="flex items-start gap-3.5 sm:gap-4">
           <SadeeqtiAvatar size="lg" lang={lang} />
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                <Sparkles className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
-                <span>{guideName}</span>
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                  <Sparkles className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
+                  <span>{guideName}</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-[#EFE9DF] dark:bg-[#1B2326] text-[11px] font-mono font-semibold text-[#8B4E20] dark:text-[#E4B887]">
+                  {stepLabel}
+                </span>
+              </div>
               {selectedPlaceId && (
                 <button
                   type="button"
@@ -1139,7 +1258,7 @@ export function SadeeqPlannerTab({
                 type="button"
                 aria-pressed={active}
                 onClick={() => handleSelectPlaceChip(choice)}
-                className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 text-center cursor-pointer ${
+                className={`min-h-[48px] px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 text-center cursor-pointer ${
                   active
                     ? 'bg-[#0E4D52] border-[#0E4D52] dark:bg-[#146B72] dark:border-[#146B72] text-white shadow-xs'
                     : 'bg-[#FBF9F5] border-[#1D1B18]/12 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#F4EFE6] dark:hover:bg-[#222C30]'
@@ -1158,7 +1277,7 @@ export function SadeeqPlannerTab({
             value={customDestination}
             onChange={(e) => setCustomDestination(e.target.value)}
             placeholder={ui.otherInputPlaceholder}
-            className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-sm text-[#1D1B18] dark:text-[#F4EFE6] placeholder:text-[#5C554C]/70 focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:focus:ring-[#5DC2C9]"
+            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-sm text-[#1D1B18] dark:text-[#F4EFE6] placeholder:text-[#5C554C]/70 focus:outline-none focus:ring-2 focus:ring-[#0E4D52] dark:focus:ring-[#5DC2C9]"
           />
         )}
 
@@ -1167,54 +1286,72 @@ export function SadeeqPlannerTab({
           <button
             type="button"
             onClick={handleSaveForOffline}
-            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
-              storyPackSaved
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-700/60 dark:text-emerald-200'
-                : 'bg-[#FBF9F5] border-[#1D1B18]/15 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#1B2326] dark:border-[#F4EFE6]/15 dark:text-[#F4EFE6]'
+            className={`min-h-[48px] sm:min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              !isPlusActive
+                ? 'bg-[#EFE9DF]/70 border-[#B56E37]/35 text-[#8B4E20] hover:bg-[#EFE9DF] dark:bg-[#1B2326] dark:border-[#E4B887]/35 dark:text-[#E4B887]'
+                : storyPackSaved
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900 dark:bg-emerald-950/50 dark:border-emerald-700/60 dark:text-emerald-200'
+                  : 'bg-[#FBF9F5] border-[#1D1B18]/15 text-[#1D1B18] hover:bg-[#EFE9DF] dark:bg-[#1B2326] dark:border-[#F4EFE6]/15 dark:text-[#F4EFE6]'
             }`}
           >
-            {storyPackSaved ? (
+            {!isPlusActive ? (
+              <Lock className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887] shrink-0" />
+            ) : storyPackSaved ? (
               <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0" />
             ) : (
               <Download className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0" />
             )}
-            <span>{storyPackSaved ? ui.savedOfflineBtn : ui.saveOfflineBtn}</span>
+            <span>
+              {storyPackSaved && isPlusActive ? ui.savedOfflineBtn : ui.saveOfflineBtn}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setQuestsModalOpen(true)}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#B56E37]/35 bg-[#B56E37]/10 hover:bg-[#B56E37]/18 text-[#8B4E20] dark:border-[#E4B887]/35 dark:bg-[#B56E37]/20 dark:text-[#E4B887] text-xs font-semibold transition-colors cursor-pointer"
+            className="min-h-[48px] sm:min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[#B56E37]/35 bg-[#B56E37]/10 hover:bg-[#B56E37]/18 text-[#8B4E20] dark:border-[#E4B887]/35 dark:bg-[#B56E37]/20 dark:text-[#E4B887] text-xs font-semibold transition-colors cursor-pointer"
           >
             <Trophy className="w-4 h-4 shrink-0" />
             <span>{ui.quickQuestsBtn}</span>
           </button>
 
-          {onNavigateTab && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('scanner')}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <Camera className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0" />
-              <span>{ui.askAboutThisBtn}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('chat')}
+            className="min-h-[48px] sm:min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <MessageCircle className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0" />
+            <span>{ui.askAboutThisBtn}</span>
+          </button>
 
-          {onNavigateTab && (
-            <button
-              type="button"
-              onClick={() => onNavigateTab('marketplace')}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] text-xs font-semibold transition-colors cursor-pointer"
-            >
-              <Car className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887] shrink-0" />
-              <span>{ui.find4x4Btn}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onOpenShopLocal('guides-4x4', activeShopRegionId)}
+            className="min-h-[48px] sm:min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-[#FBF9F5] hover:bg-[#EFE9DF] text-[#1D1B18] dark:border-[#F4EFE6]/15 dark:bg-[#1B2326] dark:text-[#F4EFE6] text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Car className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887] shrink-0" />
+            <span>{ui.find4x4Btn}</span>
+          </button>
         </div>
 
-        {(savedOfflineNotice || storyPackSaved) && (
-          <p className="text-[11px] text-[#0E4D52] dark:text-[#5DC2C9] flex items-center gap-1.5">
+        {!isPlusActive && (
+          <div className="p-3 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 text-[#5C554C] dark:text-[#BDB4A6]">
+              <Lock className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887] shrink-0" />
+              <span>{safarPlusT.lockHint}</span>
+            </span>
+            <button
+              type="button"
+              onClick={onOpenSafarPlus}
+              className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0E4D52] text-white font-semibold cursor-pointer"
+            >
+              <span>{safarPlusT.modalKicker}</span>
+            </button>
+          </div>
+        )}
+
+        {isPlusActive && (savedOfflineNotice || storyPackSaved) && (
+          <p className="text-xs text-[#0E4D52] dark:text-[#5DC2C9] flex items-center gap-1.5">
             <Check className="w-3.5 h-3.5 shrink-0" />
             <span>{ui.savedOfflineNote}</span>
           </p>
@@ -1268,7 +1405,7 @@ export function SadeeqPlannerTab({
                     key={preset}
                     type="button"
                     onClick={() => setBudgetInput(preset)}
-                    className={`px-2 py-0.5 rounded-lg text-[11px] font-mono tabular-nums cursor-pointer ${
+                    className={`min-h-[36px] sm:min-h-[28px] px-2.5 py-1 rounded-lg text-[11px] font-mono tabular-nums cursor-pointer ${
                       budgetInput === preset
                         ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
                         : 'bg-[#F6F2EA] text-[#5C554C] dark:bg-[#1B2326] dark:text-[#BDB4A6]'
@@ -1297,13 +1434,13 @@ export function SadeeqPlannerTab({
                   max={durationUnit === 'months' ? 12 : 365}
                   value={durationInput}
                   onChange={(e) => setDurationInput(e.target.value)}
-                  className="w-16 min-h-[42px] px-2 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] font-mono tabular-nums text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6] text-center"
+                  className="w-16 min-h-[44px] sm:min-h-[42px] px-2 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] font-mono tabular-nums text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6] text-center"
                 />
                 <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12">
                   <button
                     type="button"
                     onClick={() => setDurationUnit('days')}
-                    className={`min-h-[34px] px-2 rounded-lg text-xs font-medium cursor-pointer ${
+                    className={`min-h-[40px] sm:min-h-[34px] px-2 rounded-lg text-xs font-medium cursor-pointer ${
                       durationUnit === 'days'
                         ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white font-semibold'
                         : 'text-[#5C554C] dark:text-[#BDB4A6]'
@@ -1314,7 +1451,7 @@ export function SadeeqPlannerTab({
                   <button
                     type="button"
                     onClick={() => setDurationUnit('months')}
-                    className={`min-h-[34px] px-2 rounded-lg text-xs font-medium cursor-pointer ${
+                    className={`min-h-[40px] sm:min-h-[34px] px-2 rounded-lg text-xs font-medium cursor-pointer ${
                       durationUnit === 'months'
                         ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white font-semibold'
                         : 'text-[#5C554C] dark:text-[#BDB4A6]'
@@ -1344,7 +1481,7 @@ export function SadeeqPlannerTab({
                 onChange={(e) =>
                   setStartingCity(e.target.value as 'muscat' | 'nizwa' | 'sur' | 'salalah' | 'sohar')
                 }
-                className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs sm:text-sm font-medium text-[#1D1B18] dark:text-[#F4EFE6]"
+                className="w-full min-h-[44px] sm:min-h-[42px] px-3 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs sm:text-sm font-medium text-[#1D1B18] dark:text-[#F4EFE6]"
               >
                 {(['muscat', 'nizwa', 'sur', 'salalah', 'sohar'] as const).map((city) => (
                   <option key={city} value={city}>
@@ -1367,7 +1504,7 @@ export function SadeeqPlannerTab({
                 <button
                   type="button"
                   onClick={() => setVehiclePlan(isRental ? 'rental_4x4' : 'personal_4x4')}
-                  className={`min-h-[34px] inline-flex items-center justify-center gap-1 px-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1 px-2 rounded-lg text-xs font-semibold cursor-pointer ${
                     hasFourByFour
                       ? 'bg-[#0E4D52] text-white'
                       : 'text-[#5C554C] dark:text-[#BDB4A6]'
@@ -1379,7 +1516,7 @@ export function SadeeqPlannerTab({
                 <button
                   type="button"
                   onClick={() => setVehiclePlan(isRental ? 'rental_2wd' : 'personal_2wd')}
-                  className={`min-h-[34px] inline-flex items-center justify-center gap-1 px-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                  className={`min-h-[40px] sm:min-h-[34px] inline-flex items-center justify-center gap-1 px-2 rounded-lg text-xs font-semibold cursor-pointer ${
                     !hasFourByFour
                       ? 'bg-[#0E4D52] text-white'
                       : 'text-[#5C554C] dark:text-[#BDB4A6]'
@@ -1393,7 +1530,7 @@ export function SadeeqPlannerTab({
                 id="vehicle-plan"
                 value={vehiclePlan}
                 onChange={(e) => setVehiclePlan(e.target.value as VehiclePlan)}
-                className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs font-medium text-[#1D1B18] dark:text-[#F4EFE6]"
+                className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs font-medium text-[#1D1B18] dark:text-[#F4EFE6]"
               >
                 <option value="personal_4x4">{t.vehicleOptions.personal_4x4}</option>
                 <option value="personal_2wd">{t.vehicleOptions.personal_2wd}</option>
@@ -1410,16 +1547,14 @@ export function SadeeqPlannerTab({
                 <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
                 <span>{ui.checkpoint4x4Warning}</span>
               </div>
-              {onNavigateTab && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab('marketplace')}
-                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Car className="w-3.5 h-3.5" />
-                  <span>{ui.find4x4Btn}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => onOpenShopLocal('guides-4x4', activeShopRegionId)}
+                className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
+              >
+                <Car className="w-3.5 h-3.5" />
+                <span>{ui.find4x4Btn}</span>
+              </button>
             </div>
           )}
 
@@ -1431,7 +1566,7 @@ export function SadeeqPlannerTab({
                   key={role}
                   type="button"
                   onClick={() => setTravelerRole(role)}
-                  className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium cursor-pointer ${
                     travelerRole === role
                       ? 'bg-[#0E4D52] border-[#0E4D52] dark:bg-[#146B72] text-white'
                       : 'bg-[#FBF9F5] border-[#1D1B18]/12 text-[#5C554C] dark:bg-[#1B2326] dark:border-[#F4EFE6]/12 dark:text-[#BDB4A6]'
@@ -1445,7 +1580,7 @@ export function SadeeqPlannerTab({
               <button
                 type="button"
                 onClick={() => setChecklistModalOpen(true)}
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#B56E37]/40 bg-[#B56E37]/10 text-[#8B4E20] dark:text-[#E4B887] text-xs font-semibold cursor-pointer"
+                className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#B56E37]/40 bg-[#B56E37]/10 text-[#8B4E20] dark:text-[#E4B887] text-xs font-semibold cursor-pointer"
               >
                 <ClipboardCheck className="w-3.5 h-3.5" />
                 <span>{isAr ? 'جاهزية 4x4' : '4x4 Check'}</span>
@@ -1467,7 +1602,7 @@ export function SadeeqPlannerTab({
                   step="any"
                   value={rentalCostInput}
                   onChange={(e) => setRentalCostInput(e.target.value)}
-                  className="w-24 min-h-[36px] px-2.5 py-1 rounded-lg border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] font-mono tabular-nums text-xs font-semibold"
+                  className="w-24 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-lg border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] font-mono tabular-nums text-xs font-semibold"
                 />
               </div>
             )}
@@ -1479,7 +1614,7 @@ export function SadeeqPlannerTab({
                 key={preset.id}
                 type="button"
                 onClick={() => setSelectedMoodId(preset.id)}
-                className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${
                   selectedMoodId === preset.id
                     ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
                     : 'bg-[#F6F2EA] text-[#1D1B18] dark:bg-[#1B2326] dark:text-[#F4EFE6]'
@@ -1559,7 +1694,7 @@ export function SadeeqPlannerTab({
                   type="button"
                   aria-selected={active}
                   onClick={() => setActiveSubTab(tab.id)}
-                  className={`min-h-[42px] px-2.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white shadow-xs'
                       : 'text-[#5C554C] hover:text-[#1D1B18] dark:text-[#BDB4A6] dark:hover:text-[#F4EFE6]'
@@ -1580,22 +1715,68 @@ export function SadeeqPlannerTab({
           {/* SUBTAB 1: Vertical Timeline of STOPS */}
           {activeSubTab === 'stops' && (
             <div className="space-y-4">
+              {/* Free Live Wadi Radar Weather Check */}
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-[#151C1E] border border-[#0E4D52]/20 dark:border-[#5DC2C9]/25 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <CloudRain className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0 mt-0.5" />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                      {ui.freeFloodHeader}
+                      {liveWadiZone ? ` · ${isAr ? liveWadiZone.nameAr : liveWadiZone.nameEn}` : ''}
+                    </div>
+                    <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
+                      {isOffline || !liveWadiLoaded || !liveWadiZone
+                        ? radarT.map.liveWeatherUnavailable
+                        : `${liveWadiZone.temperatureC.toFixed(0)}°C · ${radarT.floodRiskLabels[liveWadiZone.floodRisk]}`}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Saved Shop Local Reminder Banner */}
+              {savedWishlistProducts.length > 0 && (
+                <div className="p-3.5 rounded-2xl bg-[#B56E37]/10 border border-[#B56E37]/30 dark:bg-[#B56E37]/20 dark:border-[#E4B887]/35 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                  <div className="flex items-center gap-2 font-semibold text-[#8B4E20] dark:text-[#E4B887]">
+                    <Heart className="w-4 h-4 fill-current shrink-0" />
+                    <span>
+                      {ui.savedItemReminderPrefix}{' '}
+                      {isAr ? savedWishlistProducts[0].nameAr : savedWishlistProducts[0].nameEn}:{' '}
+                      {ui.savedItemReminderMid}{' '}
+                      {isAr
+                        ? savedWishlistProducts[0].regionLabelAr
+                        : savedWishlistProducts[0].regionLabelEn}{' '}
+                      {ui.savedItemReminderEnd}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenShopLocal(
+                        savedWishlistProducts[0].shopCategory,
+                        savedWishlistProducts[0].shopRegionId
+                      )
+                    }
+                    className="min-h-[40px] px-3 py-1 rounded-xl bg-[#B56E37] text-white font-semibold cursor-pointer"
+                  >
+                    {ui.shopMatchesBtn}
+                  </button>
+                </div>
+              )}
+
               {!hasFourByFour && isJebelAkhdarActive && (
                 <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-700/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-100">
                   <span className="inline-flex items-center gap-2 font-medium">
                     <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
                     <span>{ui.checkpoint4x4Warning}</span>
                   </span>
-                  {onNavigateTab && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigateTab('marketplace')}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
-                    >
-                      <Car className="w-3.5 h-3.5" />
-                      <span>{ui.find4x4Btn}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenShopLocal('guides-4x4', activeShopRegionId)}
+                    className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Car className="w-3.5 h-3.5" />
+                    <span>{ui.find4x4Btn}</span>
+                  </button>
                 </div>
               )}
 
@@ -1694,7 +1875,7 @@ export function SadeeqPlannerTab({
                               <button
                                 type="button"
                                 onClick={() => setStopDetailTab('story')}
-                                className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                                className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                                   stopDetailTab === 'story'
                                     ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white shadow-xs'
                                     : 'text-[#5C554C] dark:text-[#BDB4A6]'
@@ -1706,7 +1887,7 @@ export function SadeeqPlannerTab({
                               <button
                                 type="button"
                                 onClick={() => setStopDetailTab('safety')}
-                                className={`min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                                className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                                   stopDetailTab === 'safety'
                                     ? 'bg-white text-[#0E4D52] dark:bg-[#146B72] dark:text-white shadow-xs'
                                     : 'text-[#5C554C] dark:text-[#BDB4A6]'
@@ -1752,18 +1933,18 @@ export function SadeeqPlannerTab({
                                     )}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] text-white text-xs font-semibold whitespace-nowrap"
+                                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] text-white text-xs font-semibold whitespace-nowrap"
                                   >
                                     <MessageCircle className="w-3.5 h-3.5" />
                                     <span>{ui.askProviderBtn}</span>
                                     <ExternalLink className="w-3 h-3 opacity-80" />
                                   </a>
 
-                                  {stop.providerType === 'fourByFour' && onNavigateTab && (
+                                  {stop.providerType === 'fourByFour' && (
                                     <button
                                       type="button"
-                                      onClick={() => onNavigateTab('marketplace')}
-                                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-white dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6] cursor-pointer"
+                                      onClick={() => onOpenShopLocal('guides-4x4', activeShopRegionId)}
+                                      className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-white dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6] cursor-pointer"
                                     >
                                       <Car className="w-3.5 h-3.5 text-[#B56E37]" />
                                       <span>{ui.find4x4Btn}</span>
@@ -1787,7 +1968,7 @@ export function SadeeqPlannerTab({
                     type="button"
                     aria-expanded={fullScheduleOpen}
                     onClick={() => setFullScheduleOpen((prev) => !prev)}
-                    className="w-full p-4 flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9] hover:bg-[#FBF9F5] dark:hover:bg-[#1B2326] cursor-pointer"
+                    className="w-full min-h-[44px] p-4 flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9] hover:bg-[#FBF9F5] dark:hover:bg-[#1B2326] cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-2">
                       <CalendarCheck2 className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
@@ -1813,7 +1994,7 @@ export function SadeeqPlannerTab({
                           )}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-emerald-700/35 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 text-xs font-semibold"
+                          className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-emerald-700/35 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200 text-xs font-semibold"
                         >
                           <MessageCircle className="w-3.5 h-3.5" />
                           <span>{t.shareWhatsappBtn}</span>
@@ -1821,7 +2002,7 @@ export function SadeeqPlannerTab({
                         <button
                           type="button"
                           onClick={() => handleDownloadAllPlannedSegments(plan.recommendedGems)}
-                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
+                          className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0E4D52] text-white text-xs font-semibold cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>{t.downloadAllOfflineBtn}</span>
@@ -1954,6 +2135,48 @@ export function SadeeqPlannerTab({
                 </div>
               )}
 
+              {/* Say it in Arabic (4 phrases inside Sadeeqti) */}
+              <SayItInArabicCard lang={lang} />
+
+              {/* Shop Local Makers & Stays Near This Trip */}
+              {regionalShopMatches.length > 0 && (
+                <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#8B4E20] dark:text-[#E4B887]">
+                      <ShoppingBasket className="w-4 h-4 shrink-0" />
+                      <span>{ui.shopMatchesTitle}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenShopLocal('all', activeShopRegionId)}
+                      className="text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9] hover:underline cursor-pointer"
+                    >
+                      {ui.shopMatchesBtn}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {regionalShopMatches.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => onOpenShopLocal(item.shopCategory, item.shopRegionId)}
+                        className="text-start p-3 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 hover:border-[#B56E37]/40 transition-colors space-y-1 cursor-pointer"
+                      >
+                        <div className="text-[11px] font-medium text-[#8B4E20] dark:text-[#E4B887]">
+                          {isAr ? item.regionLabelAr : item.regionLabelEn}
+                        </div>
+                        <div className="text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6] truncate">
+                          {isAr ? item.nameAr : item.nameEn}
+                        </div>
+                        <div className="font-mono text-xs font-bold text-[#0E4D52] dark:text-[#5DC2C9]">
+                          {item.priceOmr.toFixed(3)} {currency}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Saved Offline Trips Switcher */}
               {savedHistory.length > 0 && (
                 <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 space-y-2.5">
@@ -1984,7 +2207,7 @@ export function SadeeqPlannerTab({
             </div>
           )}
 
-          {/* SUBTAB 2: Ask Sadeeqti Chat (Internet required, 15/day limit) */}
+          {/* SUBTAB 2: Ask Sadeeqti Chat (Internet required; 15 free messages/device/day) */}
           {activeSubTab === 'chat' && (
             <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
@@ -1997,7 +2220,7 @@ export function SadeeqPlannerTab({
                   </div>
                 </div>
                 <span className="font-mono text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#F6F2EA] dark:bg-[#1B2326] text-[#0E4D52] dark:text-[#5DC2C9]">
-                  {remainingChats}/{DAILY_CHAT_LIMIT} {ui.chatRemainingLabel}
+                  {effectiveRemainingChats}/{DAILY_CHAT_LIMIT} {ui.chatRemainingLabel}
                 </span>
               </div>
 
@@ -2008,7 +2231,7 @@ export function SadeeqPlannerTab({
                 </div>
               )}
 
-              {!isOffline && remainingChats <= 0 && (
+              {!isOffline && effectiveRemainingChats <= 0 && (
                 <div className="p-3.5 rounded-xl bg-[#B56E37]/10 border border-[#B56E37]/30 text-xs text-[#8B4E20] dark:text-[#E4B887]">
                   {ui.chatLimitReached}
                 </div>
@@ -2039,14 +2262,14 @@ export function SadeeqPlannerTab({
                   type="text"
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
-                  disabled={isOffline || remainingChats <= 0 || chatLoading}
+                  disabled={isOffline || effectiveRemainingChats <= 0 || chatLoading}
                   placeholder={ui.chatInputPlaceholder}
-                  className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs sm:text-sm text-[#1D1B18] dark:text-[#F4EFE6] disabled:opacity-55"
+                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 bg-[#FBF9F5] dark:bg-[#1B2326] text-xs sm:text-sm text-[#1D1B18] dark:text-[#F4EFE6] disabled:opacity-55"
                 />
                 <button
                   type="submit"
-                  disabled={isOffline || remainingChats <= 0 || chatLoading || !chatInput.trim()}
-                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] text-white text-xs sm:text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                  disabled={isOffline || effectiveRemainingChats <= 0 || chatLoading || !chatInput.trim()}
+                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] text-white text-xs sm:text-sm font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5 rtl:rotate-180" />
                   <span>{ui.chatSendBtn}</span>
@@ -2149,7 +2372,7 @@ export function SadeeqPlannerTab({
                               type="button"
                               disabled={checkingGps}
                               onClick={() => handleCheckGpsForHuntStop(stop)}
-                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-white hover:bg-[#EFE9DF] dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 text-xs font-semibold cursor-pointer"
+                              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#1D1B18]/15 bg-white hover:bg-[#EFE9DF] dark:bg-[#151C1E] dark:border-[#F4EFE6]/15 text-xs font-semibold cursor-pointer"
                             >
                               <LocateFixed className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9]" />
                               <span>{checkingGps ? '...' : ui.huntCheckGpsBtn}</span>
@@ -2158,7 +2381,7 @@ export function SadeeqPlannerTab({
                             <button
                               type="button"
                               onClick={() => handleUnlockHuntStop(stop, 'manual')}
-                              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] text-white text-xs font-semibold cursor-pointer"
+                              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] text-white text-xs font-semibold cursor-pointer"
                             >
                               <Check className="w-3.5 h-3.5" />
                               <span>{ui.huntImHereBtn}</span>
@@ -2553,7 +2776,6 @@ export function SadeeqPlannerTab({
 
                       <PreArrivalPartnerBookings
                         lang={lang}
-                        membershipTier={membershipTier}
                         totalDays={totalDays}
                         hasFourByFourNeeded={
                           hasFourByFour || plan.recommendedGems.some((g) => g.fourByFourRequired)
@@ -2566,16 +2788,28 @@ export function SadeeqPlannerTab({
                           setVehiclePlan(requires4x4 ? 'rental_4x4' : 'rental_2wd');
                           setRentalCostInput(String(Math.round(newRentalTotalOmr)));
                         }}
-                        onNavigateTab={onNavigateTab}
+                        onOpenShopLocal={(cat) => onOpenShopLocal(cat, activeShopRegionId)}
                       />
                     </div>
                   </div>
 
                   {/* Offline GPX Segments */}
                   <div className="bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-3">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                      <Map className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
-                      <span>{t.offlineMapTitle}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                        <Map className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                        <span>{t.offlineMapTitle}</span>
+                      </div>
+                      {!isPlusActive && (
+                        <button
+                          type="button"
+                          onClick={onOpenSafarPlus}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8B4E20] dark:text-[#E4B887] hover:underline cursor-pointer"
+                        >
+                          <Lock className="w-3 h-3" />
+                          <span>{safarPlusT.lockHint}</span>
+                        </button>
+                      )}
                     </div>
                     <p className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
                       {approxDistanceNote}
@@ -2598,18 +2832,30 @@ export function SadeeqPlannerTab({
                               <button
                                 type="button"
                                 onClick={() => handleDownloadGpx(segment)}
-                                className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0E4D52] text-white text-[11px] font-medium cursor-pointer"
+                                className={`min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
+                                  isPlusActive
+                                    ? 'bg-[#0E4D52] text-white'
+                                    : 'bg-[#EFE9DF] text-[#5C554C] dark:bg-[#151C1E] dark:text-[#BDB4A6]'
+                                }`}
                               >
-                                <Download className="w-3 h-3" />
+                                {isPlusActive ? (
+                                  <Download className="w-3 h-3" />
+                                ) : (
+                                  <Lock className="w-3 h-3" />
+                                )}
                                 <span>{t.downloadGpxBtn}</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleDownloadCard(segment)}
-                                className="min-h-[32px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#1D1B18]/15 text-[11px] font-medium cursor-pointer"
+                                className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#1D1B18]/15 text-[11px] font-medium cursor-pointer"
                               >
-                                <Map className="w-3 h-3 text-[#B56E37]" />
-                                <span>{isSaved ? t.savedOfflineLabel : t.downloadOfflineCardBtn}</span>
+                                {!isPlusActive ? (
+                                  <Lock className="w-3 h-3 text-[#B56E37]" />
+                                ) : (
+                                  <Map className="w-3 h-3 text-[#B56E37]" />
+                                )}
+                                <span>{isSaved && isPlusActive ? t.savedOfflineLabel : t.downloadOfflineCardBtn}</span>
                               </button>
                             </div>
                           </div>
@@ -2646,7 +2892,7 @@ export function SadeeqPlannerTab({
                 type="button"
                 onClick={() => setQuestsModalOpen(false)}
                 aria-label="Close"
-                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-[#1D1B18]/12 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[36px] sm:min-w-[36px] inline-flex items-center justify-center rounded-xl border border-[#1D1B18]/12 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

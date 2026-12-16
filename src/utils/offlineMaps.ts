@@ -241,7 +241,7 @@ export const OFFLINE_MAP_SEGMENTS: OfflineMapSegment[] = [
         lat: 22.9278,
         lng: 57.6744,
         elevationM: 580,
-        noteEn: '4x4 registration verified before ascending steep grade.',
+        noteEn: '4x4 registration checked before ascending steep grade.',
         noteAr: 'يُشترط وجود دفع رباعي سليم للسماح بالصعود.',
       },
       {

@@ -6,8 +6,8 @@ import {
   Trash2,
   CheckCircle2,
   ShoppingBag,
+  ShoppingBasket,
   Wallet,
-  ScanLine,
   Store,
   WifiOff,
   Download,
@@ -20,15 +20,18 @@ import {
   Check,
   Crown,
   Award,
+  Heart,
+  Lock,
+  Sparkles,
 } from 'lucide-react';
 import type {
   AppFeedbackEntry,
+  DoorMode,
+  ExploreTabId,
   HeritageStampEntry,
   Language,
-  MembershipTier,
-  PilotWaitlistEntry,
+  ShopTabId,
   SpotReviewEntry,
-  TabId,
   TripPlanItem,
   TripRating,
 } from '../types';
@@ -38,13 +41,12 @@ import {
   appendAppFeedback,
   appendSpotReview,
   getSafarExplorerScore,
+  readAllShopProducts,
   readAppFeedback,
   readCachedSadeeqState,
   readDownloadedMapIds,
   readHeritageStamps,
   readMajlisGameScores,
-  readPilotWaitlistEntry,
-  readScanCount,
   readSpotReviews,
   readTripRatings,
   SAFAR_STATE_EVENT,
@@ -64,13 +66,15 @@ interface MySafarDashboardModalProps {
   initialSection: DashboardSection;
   lang: Language;
   isOffline: boolean;
-  membershipTier: MembershipTier;
+  doorMode: DoorMode;
+  isPlusActive: boolean;
   items: TripPlanItem[];
   wishlistIds: string[];
   onClose: () => void;
-  onNavigateTab: (tab: TabId) => void;
+  onSwitchDoor: (door: 'explore' | 'shop') => void;
+  onNavigateExploreTab: (tab: ExploreTabId) => void;
+  onOpenShopLocal: (tab?: ShopTabId) => void;
   onOpenSafarPlus: () => void;
-  onSelectMembershipTier: (tier: MembershipTier) => void;
   onUpdateQty: (id: string, delta: number) => void;
   onRemoveItem: (id: string) => void;
   onClearAll: () => void;
@@ -97,21 +101,25 @@ export function MySafarDashboardModal({
   initialSection,
   lang,
   isOffline,
-  membershipTier,
+  doorMode,
+  isPlusActive,
   items,
   wishlistIds,
   onClose,
-  onNavigateTab,
+  onSwitchDoor,
+  onNavigateExploreTab,
+  onOpenShopLocal,
   onOpenSafarPlus,
-  onSelectMembershipTier: _onSelectMembershipTier,
   onUpdateQty,
   onRemoveItem,
   onClearAll,
 }: MySafarDashboardModalProps) {
   const t = UI_COPY[lang].dashboard;
+  const doorsT = UI_COPY[lang].doors;
   const drawerT = UI_COPY[lang].drawer;
   const appFbT = UI_COPY[lang].appFeedback;
   const safarPlusT = UI_COPY[lang].safarPlus;
+  const shopT = UI_COPY[lang].shopLocal;
   const currency = UI_COPY[lang].currency;
   const isAr = lang === 'ar';
 
@@ -123,14 +131,10 @@ export function MySafarDashboardModal({
 
   // Synced dynamic localStorage snapshots
   const [sadeeqCache, setSadeeqCache] = useState(() => readCachedSadeeqState());
-  const [scanCount, setScanCount] = useState(() => readScanCount());
   const [downloadedMaps, setDownloadedMaps] = useState(() => readDownloadedMapIds());
   const [spotReviews, setSpotReviews] = useState<SpotReviewEntry[]>(() => readSpotReviews());
   const [tripRatings, setTripRatings] = useState<TripRating[]>(() => readTripRatings());
   const [appFeedbackList, setAppFeedbackList] = useState<AppFeedbackEntry[]>(() => readAppFeedback());
-  const [waitlistEntry, setWaitlistEntry] = useState<PilotWaitlistEntry | null>(() =>
-    readPilotWaitlistEntry()
-  );
   const [heritageStamps, setHeritageStamps] = useState<HeritageStampEntry[]>(() =>
     readHeritageStamps()
   );
@@ -145,7 +149,7 @@ export function MySafarDashboardModal({
   const [spotError, setSpotError] = useState<string | null>(null);
   const [spotSavedFlash, setSpotSavedFlash] = useState(false);
 
-  // General App Feedback Form State (3 concise pilot questions)
+  // General App Feedback Form State (3 concise quick questions)
   const [appRating, setAppRating] = useState<number>(0);
   const [appHover, setAppHover] = useState<number>(0);
   const [confusingNote, setConfusingNote] = useState('');
@@ -156,12 +160,10 @@ export function MySafarDashboardModal({
 
   const syncAllSnapshots = () => {
     setSadeeqCache(readCachedSadeeqState());
-    setScanCount(readScanCount());
     setDownloadedMaps(readDownloadedMapIds());
     setSpotReviews(readSpotReviews());
     setTripRatings(readTripRatings());
     setAppFeedbackList(readAppFeedback());
-    setWaitlistEntry(readPilotWaitlistEntry());
     setHeritageStamps(readHeritageStamps());
     setMajlisScores(readMajlisGameScores());
   };
@@ -171,13 +173,13 @@ export function MySafarDashboardModal({
       setSection(initialSection);
       syncAllSnapshots();
     }
-  }, [open, initialSection, membershipTier]);
+  }, [open, initialSection, isPlusActive]);
 
   useEffect(() => {
     const handleSync = () => syncAllSnapshots();
     window.addEventListener(SAFAR_STATE_EVENT, handleSync);
     return () => window.removeEventListener(SAFAR_STATE_EVENT, handleSync);
-  }, [membershipTier]);
+  }, [isPlusActive]);
 
   useEffect(() => {
     if (!open) return;
@@ -212,10 +214,14 @@ export function MySafarDashboardModal({
 
   const smeItems = items.filter((i) => i.type === 'sme');
   const bookingItems = items.filter((i) => i.type === 'booking');
-  const smeReservedCount = smeItems.reduce((sum, i) => sum + i.quantity, 0);
   const totalCartOmr = items.reduce((sum, i) => sum + i.priceOmr * i.quantity, 0);
 
-  // Offline packs ready = downloaded GPX routes + core auto-cached packs (Phrasebook, Etiquette, Saved Plan if any)
+  const savedShopProducts = useMemo(() => {
+    const all = readAllShopProducts();
+    return all.filter((p) => wishlistIds.includes(p.id));
+  }, [wishlistIds, open]);
+
+  // Offline packs ready = downloaded GPX routes + saved stories/etiquette packs
   const coreCachedPacks = 2 + (activePlan ? 1 : 0);
   const offlinePacksCount = downloadedMaps.length + coreCachedPacks;
   const explorerScore = getSafarExplorerScore(majlisScores);
@@ -253,6 +259,11 @@ export function MySafarDashboardModal({
   }, [activePlan, activeDurationDays, plannedBudgetOmr, currency, isAr]);
 
   const handleDownloadOfflinePack = () => {
+    if (!isPlusActive) {
+      onClose();
+      onOpenSafarPlus();
+      return;
+    }
     const segments: OfflineMapSegment[] = activePlan
       ? Array.from(
           new Map(
@@ -332,10 +343,13 @@ export function MySafarDashboardModal({
     const trimmedNote = confusingNote.trim();
     let syncedOnline = false;
     if (!isOffline) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10_000);
       try {
         const resp = await fetch('/api/feedback', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             kind: 'app_feedback',
             rating: appRating,
@@ -349,6 +363,8 @@ export function MySafarDashboardModal({
         syncedOnline = resp.ok;
       } catch {
         syncedOnline = false;
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
 
@@ -541,6 +557,45 @@ export function MySafarDashboardModal({
 
         {/* Scrollable Dashboard Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {/* Door Switcher Card */}
+          <div className="p-3.5 rounded-2xl bg-white dark:bg-[#151C1E] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs font-semibold text-[#5C554C] dark:text-[#BDB4A6]">
+              {t.doorSwitcherTitle}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#EFE9DF]/80 dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchDoor('explore');
+                  onClose();
+                }}
+                className={`min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  doorMode !== 'shop'
+                    ? 'bg-[#0E4D52] dark:bg-[#146B72] text-white'
+                    : 'text-[#5C554C] dark:text-[#BDB4A6]'
+                }`}
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>{doorsT.exploreFull}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchDoor('shop');
+                  onClose();
+                }}
+                className={`min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                  doorMode === 'shop'
+                    ? 'bg-[#B56E37] text-white'
+                    : 'text-[#5C554C] dark:text-[#BDB4A6]'
+                }`}
+              >
+                <ShoppingBasket className="w-3.5 h-3.5" />
+                <span>{doorsT.shopFull}</span>
+              </button>
+            </div>
+          </div>
+
           {/* 1. Traveler Stats Overview (4 Dynamic Metric Cards) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#151C1E] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-1">
@@ -560,14 +615,14 @@ export function MySafarDashboardModal({
 
             <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-[#151C1E] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 space-y-1">
               <div className="flex items-center justify-between text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                <span>{t.stats.scansTitle}</span>
-                <ScanLine className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
+                <span>{t.stats.explorerTitle}</span>
+                <Award className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
               </div>
               <div className="font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                {scanCount}
+                {explorerScore}
               </div>
               <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
-                {t.stats.scansSub}
+                {t.stats.explorerSub}
               </div>
             </div>
 
@@ -577,10 +632,7 @@ export function MySafarDashboardModal({
                 <Store className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9]" />
               </div>
               <div className="font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                {smeReservedCount}{' '}
-                <span className="text-xs font-normal text-[#5C554C] dark:text-[#BDB4A6]">
-                  · {wishlistIds.length} ♥
-                </span>
+                {wishlistIds.length} <span className="text-sm text-[#B56E37]">♥</span>
               </div>
               <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6]">
                 {t.stats.craftsSub}
@@ -624,7 +676,7 @@ export function MySafarDashboardModal({
                     <button
                       type="button"
                       onClick={() => {
-                        onNavigateTab('planner');
+                        onNavigateExploreTab('planner');
                         onClose();
                       }}
                       className="font-semibold text-[#0E4D52] dark:text-[#5DC2C9] hover:underline cursor-pointer"
@@ -648,7 +700,7 @@ export function MySafarDashboardModal({
                 )}
               </div>
 
-              {/* 2. Saved Trip Plan & SME Cart */}
+              {/* 2. Saved Trip Plan & Shop Local Finds */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Left: Active Sadeeqti Itinerary */}
               <div className="lg:col-span-6 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
@@ -660,7 +712,7 @@ export function MySafarDashboardModal({
                   <button
                     type="button"
                     onClick={() => {
-                      onNavigateTab('planner');
+                      onNavigateExploreTab('planner');
                       onClose();
                     }}
                     className="text-xs font-medium text-[#0E4D52] dark:text-[#5DC2C9] hover:underline cursor-pointer"
@@ -707,7 +759,7 @@ export function MySafarDashboardModal({
                         href={whatsAppExportHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-700/35 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 dark:border-emerald-600/45 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70 dark:text-emerald-200 text-xs font-semibold whitespace-nowrap"
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-700/35 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 dark:border-emerald-600/45 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/70 dark:text-emerald-200 text-xs font-semibold whitespace-nowrap"
                       >
                         <MessageCircle className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
                         <span>{t.exportWhatsappBtn}</span>
@@ -716,9 +768,11 @@ export function MySafarDashboardModal({
                       <button
                         type="button"
                         onClick={handleDownloadOfflinePack}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium whitespace-nowrap cursor-pointer"
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium whitespace-nowrap cursor-pointer"
                       >
-                        {offlineToast ? (
+                        {!isPlusActive ? (
+                          <Lock className="w-3.5 h-3.5" />
+                        ) : offlineToast ? (
                           <Check className="w-3.5 h-3.5" />
                         ) : (
                           <Download className="w-3.5 h-3.5" />
@@ -742,19 +796,23 @@ export function MySafarDashboardModal({
                       <button
                         type="button"
                         onClick={() => {
-                          onNavigateTab('planner');
+                          onNavigateExploreTab('planner');
                           onClose();
                         }}
-                        className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium cursor-pointer"
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium cursor-pointer"
                       >
                         {t.openPlannerBtn}
                       </button>
                       <button
                         type="button"
                         onClick={handleDownloadOfflinePack}
-                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 text-xs font-medium text-[#1D1B18] dark:text-[#F4EFE6] hover:bg-[#F6F2EA] dark:hover:bg-[#1B2326] cursor-pointer"
+                        className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#1D1B18]/15 dark:border-[#F4EFE6]/15 text-xs font-medium text-[#1D1B18] dark:text-[#F4EFE6] hover:bg-[#F6F2EA] dark:hover:bg-[#1B2326] cursor-pointer"
                       >
-                        <Download className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
+                        {!isPlusActive ? (
+                          <Lock className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5 text-[#B56E37] dark:text-[#E4B887]" />
+                        )}
                         <span>{t.downloadOfflineBtn}</span>
                       </button>
                     </div>
@@ -762,7 +820,7 @@ export function MySafarDashboardModal({
                 )}
               </div>
 
-              {/* Right: Reserved Jebel SMEs & Bookings Cart */}
+              {/* Right: Saved Shop Local Finds & Trip Services */}
               <div className="lg:col-span-6 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
                   <div className="flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
@@ -772,7 +830,7 @@ export function MySafarDashboardModal({
                   <button
                     type="button"
                     onClick={() => {
-                      onNavigateTab('marketplace');
+                      onOpenShopLocal(savedShopProducts.length > 0 ? 'saved' : 'browse');
                       onClose();
                     }}
                     className="text-xs font-medium text-[#0E4D52] dark:text-[#5DC2C9] hover:underline cursor-pointer"
@@ -780,6 +838,39 @@ export function MySafarDashboardModal({
                     {t.exploreSmeBtn}
                   </button>
                 </div>
+
+                {savedShopProducts.length > 0 && (
+                  <div className="space-y-2">
+                    {savedShopProducts.slice(0, 4).map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Heart className="w-4 h-4 text-[#B56E37] fill-[#B56E37] shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-semibold text-[#1D1B18] dark:text-[#F4EFE6] truncate">
+                              {isAr ? item.nameAr : item.nameEn}
+                            </div>
+                            <div className="text-[11px] text-[#5C554C] dark:text-[#BDB4A6] truncate">
+                              {isAr ? item.regionLabelAr : item.regionLabelEn} · {shopT.samplePriceLabel}: {formatOmr(item.priceOmr)} {currency}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onOpenShopLocal('saved');
+                            onClose();
+                          }}
+                          className="min-h-[38px] px-3 py-1 rounded-lg bg-[#0E4D52] text-white text-xs font-semibold shrink-0 cursor-pointer"
+                        >
+                          {t.exploreSmeBtn}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {confirmed ? (
                   <div className="p-5 rounded-xl bg-[#0E4D52]/6 dark:bg-[#146B72]/20 border border-[#0E4D52]/25 dark:border-[#5DC2C9]/30 text-center space-y-2.5">
@@ -798,7 +889,7 @@ export function MySafarDashboardModal({
                       {t.closeBtn}
                     </button>
                   </div>
-                ) : items.length === 0 ? (
+                ) : items.length === 0 && savedShopProducts.length === 0 ? (
                   <div className="py-8 px-4 text-center space-y-3">
                     <ShoppingBag
                       className="w-8 h-8 mx-auto text-[#5C554C]/60 dark:text-[#BDB4A6]/60"
@@ -810,15 +901,15 @@ export function MySafarDashboardModal({
                     <button
                       type="button"
                       onClick={() => {
-                        onNavigateTab('marketplace');
+                        onOpenShopLocal('browse');
                         onClose();
                       }}
-                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] dark:hover:bg-[#197F87] text-white text-xs font-medium cursor-pointer"
                     >
                       {t.exploreSmeBtn}
                     </button>
                   </div>
-                ) : (
+                ) : items.length > 0 ? (
                   <div className="space-y-4">
                     <div className="space-y-2.5 max-h-64 overflow-y-auto pe-1">
                       {smeItems.map((item) => (
@@ -920,109 +1011,71 @@ export function MySafarDashboardModal({
                       </div>
                     </div>
                   </div>
-                )}
+                ) : null}
               </div>
               </div>
             </div>
           ) : section === 'subscription' ? (
-            /* 2B. Plans & Pilot Waitlist (Free Explorer + 2.500 OMR Safar Plus Trip Pass Waitlist) */
+            /* 2B. Safar Plus (Offline Mode Only) */
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left: Free Explorer Tier */}
+              {/* Left: Always Free */}
               <div className="lg:col-span-6 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2 text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
                       <Compass className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887]" />
-                      <span>{t.subscription.title}</span>
+                      <span>{safarPlusT.freeHeading}</span>
                     </div>
-                    <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                      {t.subscription.subtitle}
-                    </p>
                   </div>
 
                   <span className="px-2.5 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-semibold whitespace-nowrap shrink-0">
-                    {t.subscription.statusActiveBadge}
+                    {safarPlusT.navBadgeDefault}
                   </span>
                 </div>
 
-                <div className="rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 space-y-2.5">
-                  <div className="text-[11px] font-medium text-[#5C554C] dark:text-[#BDB4A6]">
-                    {t.subscription.currentTierLabel}
-                  </div>
-                  <h3 className="font-display-serif text-xl font-bold text-[#1D1B18] dark:text-[#F4EFE6]">
-                    {safarPlusT.tiers.explorer.name}
-                  </h3>
-                  <div className="font-mono text-sm font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
-                    {safarPlusT.tiers.explorer.priceMain}
-                  </div>
-                  <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                    {t.subscription.noRenewalText}
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                    {t.subscription.activePerksHeading}
-                  </div>
-                  <ul className="space-y-1.5">
-                    {safarPlusT.tiers.explorer.perks.map((perk) => (
-                      <li
-                        key={perk}
-                        className="flex items-start gap-2 text-xs text-[#5C554C] dark:text-[#BDB4A6]"
-                      >
-                        <Check className="w-3.5 h-3.5 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0 mt-0.5" />
-                        <span>{perk}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                <ul className="space-y-2">
+                  {safarPlusT.freeList.map((perk) => (
+                    <li
+                      key={perk}
+                      className="flex items-start gap-2 text-xs sm:text-sm text-[#5C554C] dark:text-[#BDB4A6]"
+                    >
+                      <Check className="w-4 h-4 text-[#0E4D52] dark:text-[#5DC2C9] shrink-0 mt-0.5" />
+                      <span>{perk}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
 
-              {/* Right: Safar Plus Trip Pass (2.500 OMR / trip) Pilot Waitlist */}
-              <div className="lg:col-span-6 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#1D1B18]/10 dark:border-[#F4EFE6]/12 p-4 sm:p-5 space-y-4">
+              {/* Right: Safar Plus (Offline Only) */}
+              <div className="lg:col-span-6 bg-white dark:bg-[#151C1E] rounded-2xl border border-[#B56E37]/25 dark:border-[#E4B887]/25 p-4 sm:p-5 space-y-4">
                 <div className="flex items-start justify-between gap-2 border-b border-[#1D1B18]/8 dark:border-[#F4EFE6]/10 pb-3">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2 text-sm font-semibold text-[#8B4E20] dark:text-[#E4B887]">
                       <Crown className="w-4 h-4" />
-                      <span>{safarPlusT.tiers.plus.name}</span>
+                      <span>{safarPlusT.plusHeading}</span>
                     </div>
-                    <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6]">
-                      {safarPlusT.tiers.plus.priceMain} · {safarPlusT.tiers.plus.priceSub}
+                    <p className="text-xs font-mono font-semibold text-[#0E4D52] dark:text-[#5DC2C9]">
+                      {safarPlusT.priceTag} · {safarPlusT.demoNote}
                     </p>
                   </div>
-                  {waitlistEntry && (
-                    <span className="px-2.5 py-0.5 rounded-md bg-emerald-600/15 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 text-[11px] font-semibold whitespace-nowrap shrink-0">
-                      {safarPlusT.waitlistJoinedBadge}
+                  {isPlusActive && (
+                    <span className="px-2.5 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-semibold whitespace-nowrap shrink-0">
+                      {safarPlusT.navBadgePlus}
                     </span>
                   )}
                 </div>
 
-                {waitlistEntry ? (
-                  <div className="rounded-xl bg-[#FBF9F5] dark:bg-[#1B2326] border border-emerald-500/30 p-4 space-y-2 text-xs">
-                    <div className="font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                      {waitlistEntry.name}
-                    </div>
-                    <div className="font-mono text-[11px] text-[#0E4D52] dark:text-[#5DC2C9]">
-                      #{waitlistEntry.id} · {waitlistEntry.contact}
-                    </div>
-                    <div className="text-[#5C554C] dark:text-[#BDB4A6]">
-                      {waitlistEntry.tripTiming}
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-xs text-[#5C554C] dark:text-[#BDB4A6] leading-relaxed">
-                    {t.subscription.invoiceEmpty}
-                  </p>
-                )}
-
-                <div className="rounded-xl bg-[#F6F2EA] dark:bg-[#1B2326] border border-[#1D1B18]/10 dark:border-[#F4EFE6]/10 p-3 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-[#1D1B18] dark:text-[#F4EFE6]">
-                    {safarPlusT.tiers.family.name}
-                  </span>
-                  <span className="text-[#8B4E20] dark:text-[#E4B887] font-semibold">
-                    {safarPlusT.comingSoonBtn}
-                  </span>
-                </div>
+                <ul className="space-y-2">
+                  {safarPlusT.plusList.map((perk) => (
+                    <li
+                      key={perk}
+                      className="flex items-start gap-2 text-xs sm:text-sm text-[#1D1B18]/90 dark:text-[#F4EFE6]/90"
+                    >
+                      <Check className="w-4 h-4 text-[#B56E37] dark:text-[#E4B887] shrink-0 mt-0.5" />
+                      <span>{perk}</span>
+                    </li>
+                  ))}
+                </ul>
 
                 <button
                   type="button"
@@ -1030,11 +1083,11 @@ export function MySafarDashboardModal({
                     onClose();
                     onOpenSafarPlus();
                   }}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#B56E37] hover:bg-[#9E5E2D] text-white text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0E4D52] hover:bg-[#093539] dark:bg-[#146B72] text-white text-sm font-semibold whitespace-nowrap cursor-pointer"
                 >
-                  <Crown className="w-4 h-4" />
+                  {isPlusActive ? <Sparkles className="w-4 h-4" /> : <Crown className="w-4 h-4" />}
                   <span>
-                    {waitlistEntry ? safarPlusT.waitlistJoinedBtn : safarPlusT.upgradePayBtn}
+                    {isPlusActive ? safarPlusT.subscribedBadge : safarPlusT.subscribeDemoBtn}
                   </span>
                 </button>
               </div>

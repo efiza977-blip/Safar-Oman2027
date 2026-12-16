@@ -160,7 +160,7 @@ export function FourByFourChecklistModal({
                 {allReady
                   ? isAr
                     ? 'المركبة جاهزة تماماً للأودية البعيدة'
-                    : 'All Gear Verified — Ready for Remote Wadis'
+                    : 'All Gear Checked — Ready for Remote Wadis'
                   : isAr
                     ? 'تقدم فحص الجاهزية'
                     : 'Pre-Flight Gear Progress'}
